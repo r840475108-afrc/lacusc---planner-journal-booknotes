@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=5;
+<script>/*LP_BOOT*/window.LP_VERSION=6;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -141,6 +141,7 @@ header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18p
   <input type="time" id="aTime" aria-label="Time (optional)">
   <select id="aList" aria-label="List"></select>
   <button class="btn" type="submit">Add</button>
+  <div class="qink" id="qInk" hidden><div class="qhead"><b>✎ Write a task</b><span class="muted" id="qStat">Write with your Pencil — it turns into a task</span><span class="qtools"><button type="button" class="tl" data-q="undo">Undo</button><button type="button" class="tl" data-q="clear">Clear</button><button type="button" class="tl" data-q="read">Turn into tasks</button></span></div><div class="paper qpaper"><canvas class="inkc" id="qCv" aria-label="Write a task by hand"></canvas></div></div>
   <div class="hw" id="hwBar" hidden><button type="button" class="btn ghost" id="hwWrite">Write by hand</button><label class="btn ghost filebtn">From a photo<input type="file" id="hwPhoto" accept="image/*" multiple class="vh"></label><span class="muted">Claude reads your writing and turns it into tasks</span></div>
 </form>
 
@@ -933,6 +934,7 @@ function render(){try{if(!window.__lpOk){window.__lpOk=1;localStorage.setItem('l
   if(Math.abs(window.scrollY-keepY)>1)window.scrollTo(0,keepY);requestAnimationFrame(()=>{vw.style.minHeight=''});
   if(view==='notes')mountNotes();
   if(view==='books'&&bookSel)mountBookInk();
+  if(view==='journal')mountJInk();
   if(typeof updateBadge==='function')updateBadge();
   if(view==='month'||view==='week')mountCalInk();
   if(f==='q'){const el=$('#q');el.focus();el.setSelectionRange(el.value.length,el.value.length)}
@@ -987,6 +989,7 @@ function showPop(el,d){
   clearTimeout(popT);popDay=d;
   const its=onDay(d),open=its.filter(i=>i.kind==='task'&&!i.done).length;
   pop.innerHTML=`<h3>${fmt(d,{weekday:'long',day:'numeric',month:'long'})}</h3>`+(its.length?`<ul>${its.map(i=>{const[ln,c]=LISTS[i.list]||LISTS.personal;return `<li class="${i.done?'done':''}" style="--c:${c}"><span class="pt">${i.time?esc(i.time)+(i.end?'–'+esc(i.end):''):(i.kind==='task'?'To do':'All day')}</span><div class="pbody">${i.kind==='task'?`<button class="ptick" data-ptick="${i.id}" aria-label="${i.done?'Mark not done':'Mark done'}: ${esc(i.title)}">${i.done?check:''}</button>`:''}<button class="popen" data-pedit="${i.id}"><b>${esc(i.title)}</b><span class="tag"><span class="dot" style="background:${c}"></span>${ln} · ${i.kind==='event'?'Event':'Task'}${i.kind==='task'&&!i.done&&d<today()?' · <span class="late">Overdue</span>':''}</span>${i.note?`<p>${esc(i.note)}</p>`:''}${attThumbs(i)}</button></div></li>`}).join('')}</ul><div class="sum">${its.length} item${its.length>1?'s':''}${open?` · ${open} task${open>1?'s':''} still to do`:' · all tasks done'}</div>`:'<p class="muted">Nothing planned — a free day!</p>')+`<button class="btn ghost padd" data-padd="${d}">Add to this day</button>`;
+  if(popPinned)popInkMount(d);
   pop.hidden=false;pop.scrollTop=0;
   const r=el.getBoundingClientRect(),pw=pop.offsetWidth,ph=pop.offsetHeight,W=innerWidth,H=innerHeight;
   let x=r.right+6;if(x+pw>W-8)x=r.left-pw-6;if(x<8)x=Math.max(8,Math.min(W-pw-8,r.left));
@@ -994,7 +997,7 @@ function showPop(el,d){
   y=Math.max(8,Math.min(y,H-ph-8));
   pop.style.left=x+'px';pop.style.top=y+'px';
 }
-const hidePop=()=>{clearTimeout(popT);pop.hidden=true;popEl=null;overPop=false};
+const hidePop=()=>{clearTimeout(popT);pop.hidden=true;popEl=null;overPop=false;popPinned=false;if(popIB){popIB.stop();popIB=null}};
 const laterHide=()=>{clearTimeout(popT);popT=setTimeout(()=>{if(!overPop)hidePop()},350)};
 $('#view').addEventListener('pointerover',e=>{if(e.pointerType==='touch'||calWrite||calStroke)return;const c=e.target.closest(big()?'[data-hday]':'[data-sel],[data-hday]');if(!c)return;clearTimeout(popT);if(c!==popEl){popEl=c;showPop(c,c.dataset.sel||c.dataset.hday)}});
 $('#view').addEventListener('pointerout',e=>{if(popEl&&!popEl.contains(e.relatedTarget)&&!pop.contains(e.relatedTarget))laterHide()});
@@ -1011,7 +1014,7 @@ pop.addEventListener('click',e=>{
     const el=document.querySelector(`[data-sel="${day}"],[data-hday="${day}"]`);if(el){popEl=el;overPop=true;showPop(el,day);pop.scrollTop=keep}}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden)hidePop()});
-window.addEventListener('scroll',()=>{if(popEl&&!overPop)hidePop()},{passive:true});
+window.addEventListener('scroll',()=>{if(popEl&&(!overPop||popPinned)&&!popWriting())hidePop()},{passive:true});
 /* ---------- attachments ---------- */
 const clip='<svg class="clip px" viewBox="0 0 6 8" aria-label="has attachments"><path d="M1 0h4v1h1v5H5V1H1v6h3V2H3v4H2V1h3v6H4v1H1V7H0V1h1z" fill="currentColor"/></svg>';
 let assetsP=null;
@@ -1422,6 +1425,8 @@ V.journal=function(){
     <div class="grat">${[0,1,2].map(k=>`<label><b>${k+1}</b><input data-grat="${k}" value="${esc((e.grat||[])[k]||'')}" placeholder="${['Something that made you smile','Someone you’re thankful for','A small win today'][k]}" maxlength="200"></label>`).join('')}</div>
     <h2>Dear diary…</h2>
     <textarea class="jtext" data-jtext="1" placeholder="Write about your day…">${esc(e.text||'')}</textarea>
+    <h2 class="jih">Handwritten page <span class="qtools" id="jTools"></span></h2>
+    <div class="paper jpaper"><canvas class="inkc" id="jInk" aria-label="Handwritten diary page"></canvas></div>
     <div class="muted"><span id="jwords">${words} word${words===1?'':'s'}</span> · <span id="qstat">Saved</span></div>
   </section>
   <aside style="display:grid;gap:18px;align-content:start">
@@ -1786,6 +1791,109 @@ if(typeof LN!=='undefined'&&LN&&LN.setIcon){$('#iconSec').hidden=false;renderIco
 (function(){const r=document.documentElement;const on=e=>{if(e.target&&(e.target.tagName==='CANVAS'||(e.target.closest&&e.target.closest('.calhost,[data-calhost]')))&&e.pointerType!=='mouse')r.classList.add('drawing')};
   const off=()=>{clearTimeout(r._dT);r._dT=setTimeout(()=>r.classList.remove('drawing'),1200)};
   addEventListener('pointerdown',on,true);addEventListener('pointerup',off,true);addEventListener('pointercancel',off,true)})();
+
+
+/* ---------- reusable handwriting box (palm-safe, smooth) ---------- */
+function inkBox(cv,o){
+  const st={tool:'pen',stroke:null,erase:false,pan:null,undo:[]};
+  const H=()=>1000*o.ratio;
+  const draw=()=>{const c=cv.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);o.get().forEach(x=>paint(c,x))};
+  const size=()=>{if(!cv.isConnected)return;const d=inkDPR(cv.clientWidth);cv.width=Math.round(cv.clientWidth*d);cv.height=Math.round(cv.clientWidth*o.ratio*d);cv._r=null;draw()};
+  const ro=new ResizeObserver(size);ro.observe(cv);size();
+  const eraseAt=p=>{const a=o.get(),b=a.filter(x=>{for(let i=0;i<x.p.length;i+=3)if(Math.hypot(x.p[i]-p[0],x.p[i+1]-p[1])<18+x.w)return false;return true});if(b.length!==a.length){o.set(b,true);draw()}};
+  cv.onpointerdown=e=>{
+    if(o.gate&&!o.gate())return;
+    if(e.pointerType==='pen'&&fingerDraw){fingerDraw=false;try{localStorage.setItem('cutePlanner.pen','1')}catch(_){}}
+    if(e.pointerType==='touch'&&!fingerDraw){st.pan=e.clientY;return}
+    if(e.pointerType==='pen')st.pan=null;
+    e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}
+    if(o.onstart)o.onstart();
+    st.undo.push(o.get());if(st.undo.length>40)st.undo.shift();
+    const p=pt(e,cv,H());if(st.tool==='eraser'){st.erase=true;eraseAt(p);return}
+    st.stroke={t:'p',c:o.color?o.color():INKS[0],w:o.w||3.5,p:p}};
+  cv.onpointermove=e=>{
+    if(st.pan!==null&&e.pointerType==='touch'){window.scrollBy(0,st.pan-e.clientY);st.pan=e.clientY;return}
+    if(!st.stroke&&!st.erase)return;e.preventDefault();
+    const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
+    for(const ev of (evs.length?evs:[e])){const p=pt(ev,cv,H());if(st.erase){eraseAt(p);continue}
+      const a=st.stroke.p,L=a.length;if(Math.hypot(p[0]-a[L-3],p[1]-a[L-2])<2)continue;a.push(...p);segLive(cv.getContext('2d'),st.stroke,a.length/3-1)}};
+  cv.onpointerup=cv.onpointercancel=e=>{
+    if(e.pointerType!=='pen'&&st.pan!==null){st.pan=null;return}if(e.pointerType==='pen')st.pan=null;
+    if(st.stroke){const s=st.stroke;st.stroke=null;if(s.p.length===3)s.p.push(s.p[0]+1,s.p[1],s.p[2]);o.set([...o.get(),s]);draw();if(o.onend)o.onend()}
+    else if(st.erase){st.erase=false;o.set(o.get())}};
+  return {st,draw,size,undo(){if(st.undo.length){o.set(st.undo.pop());draw()}},clear(){if(o.get().length){st.undo.push(o.get());o.set([]);draw()}},
+    flat(bg){const k=2,c=document.createElement('canvas');c.width=1000*k;c.height=Math.round(H()*k);const x=c.getContext('2d');x.fillStyle=bg||'#fff';x.fillRect(0,0,c.width,c.height);o.get().forEach(s=>paint(x,s));return c},
+    stop(){ro.disconnect()}};
+}
+
+/* planner: write a task by hand */
+(function(){
+  const box=$('#qInk'),cv=$('#qCv');if(!box||!cv)return;
+  const canRead=()=>NATIVE||!!samp;
+  let ink=[],t=0,busy=false;const stat=m=>{$('#qStat').textContent=m};
+  const show=()=>{box.hidden=!canRead()};show();setTimeout(show,1500);setTimeout(show,4000);
+  const ib=inkBox(cv,{ratio:.16,w:4,get:()=>ink,set:a=>{ink=a},gate:()=>{if(!UNLOCKED){openUnlock('hand');return false}return true},
+    onstart:()=>clearTimeout(t),onend:()=>{clearTimeout(t);if(NATIVE)t=setTimeout(read,1500)}});
+  async function read(){if(busy||!ink.length)return;
+    const lines=Math.max(1,Math.round((Math.max(...ink.map(s=>Math.max(...s.p.filter((_,i)=>i%3===1))))-Math.min(...ink.map(s=>Math.min(...s.p.filter((_,i)=>i%3===1)))))/90));
+    const img=ib.flat('#fff');
+    if(!NATIVE){readHandwriting([img]);ink=[];ib.draw();return}
+    busy=true;stat('Reading…');
+    try{const out=await nativeRead([img]);const its=out.items||[];
+      if(its.length>1){ink=[];ib.draw();readHandwriting([img]);stat('Write with your Pencil — it turns into a task')}
+      else if(its.length===1){const x=its[0];$('#aTitle').value=x.title;if(x.date)$('#aDate').value=x.date;if(x.time)$('#aTime').value=x.time;
+        const sb=document.querySelector(`#addForm .seg [data-k="${x.kind}"]`);if(sb)sb.click();const ls=$('#aList');if(ls&&x.list&&[...ls.options].some(o=>o.value===x.list))ls.value=x.list;
+        ink=[];ib.draw();stat(`Got “${x.title}” — tap Add, or keep writing`);$('#aTitle').classList.add('qflash');setTimeout(()=>$('#aTitle').classList.remove('qflash'),900)}
+      else stat('Couldn’t read that — try writing a little bigger')}
+    catch(e){stat('Couldn’t read that — please try again')}
+    busy=false}
+  box.querySelector('.qtools').onclick=e=>{const b=e.target.closest('[data-q]');if(!b)return;const q=b.dataset.q;
+    if(q==='undo')ib.undo();else if(q==='clear'){ib.clear();stat('Write with your Pencil — it turns into a task')}else if(q==='read'){if(!UNLOCKED){openUnlock('hand');return}clearTimeout(t);read()}};
+})();
+
+/* journal: handwritten diary page per day */
+let jInkBox=null;
+function mountJInk(){
+  const cv=$('#jInk');if(!cv)return;if(jInkBox)jInkBox.stop();
+  const day=jDay,id='jink-'+day;
+  const get=()=>{const x=items.get(id);return x&&x.ink?x.ink:[]};
+  const set=(a)=>{const ex=items.get(id);saveQuiet({...(ex||{id,kind:'journalink',date:day,created:Date.now()}),ink:a.slice(),updated:Date.now()})};
+  jInkBox=inkBox(cv,{ratio:1.1,get,set,color:()=>jInkC});
+  const tb=$('#jTools');const paint_=()=>{tb.innerHTML=['pen','eraser'].map(k=>`<button type="button" class="tl" data-ji="${k}" aria-pressed="${jInkBox.st.tool===k}">${k==='pen'?'Pen':'Eraser'}</button>`).join('')+INKS.slice(0,4).map(c=>`<button type="button" class="sw" data-jc="${c}" style="background:${c}" aria-pressed="${jInkC===c&&jInkBox.st.tool==='pen'}" aria-label="Ink colour"></button>`).join('')+'<button type="button" class="tl" data-ji="undo">Undo</button><button type="button" class="tl" data-ji="clear">Clear</button>'};
+  paint_();
+  tb.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+    if(d.jc){jInkC=d.jc;jInkBox.st.tool='pen'}else if(d.ji==='undo')jInkBox.undo();else if(d.ji==='clear')jInkBox.clear();else if(d.ji)jInkBox.st.tool=d.ji;paint_()};
+}
+let jInkC=INKS[0];
+
+
+/* tap a calendar cell (finger or Pencil) → its day pops up, with a strip to write a task by hand */
+let popPinned=false,popIB=null,popInk=[],popInkT=0,popInkDay='',popLastPT='mouse',popBusy=false;
+const popWriting=()=>!!(popIB&&(popIB.st.stroke||popInkT));
+addEventListener('pointerdown',e=>{popLastPT=e.pointerType||'mouse';
+  if(popPinned&&!pop.hidden&&!pop.contains(e.target)&&!(e.target.closest&&e.target.closest('[data-sel],[data-hday]')))hidePop()},true);
+$('#view').addEventListener('click',e=>{if(popLastPT==='mouse'||calWrite||calStroke)return;const c=e.target.closest('[data-sel],[data-hday]');if(!c||e.target.closest('.mini,.chip,.blk,.ev,[data-edit],[data-open]'))return;const day=c.dataset.sel||c.dataset.hday;
+  setTimeout(()=>{const el=document.querySelector(`[data-sel="${day}"],[data-hday="${day}"]`);if(!el)return;popPinned=true;popEl=el;overPop=true;showPop(el,day)},0)});
+function popInkMount(d){
+  if(popInkDay!==d){popInk=[];popInkDay=d}
+  const canRead=NATIVE||!!samp;
+  pop.insertAdjacentHTML('beforeend',`<div class="popink"><div class="qhead"><b>✎ Write a task</b><span class="qtools"><button type="button" class="tl" data-pq="undo">Undo</button><button type="button" class="tl" data-pq="read">Add</button></span></div><div class="paper qpaper"><canvas class="inkc" id="popCv" aria-label="Write a task for this day"></canvas></div><span class="muted" id="popStat">${canRead?'Write with your Pencil — it’s added to this day':'Handwriting needs the app'}</span></div>`);
+  if(popIB)popIB.stop();
+  popIB=inkBox(pop.querySelector('#popCv'),{ratio:.3,w:5,get:()=>popInk,set:a=>{popInk=a},gate:()=>{if(!UNLOCKED){openUnlock('hand');return false}return true},
+    onstart:()=>{clearTimeout(popInkT);popInkT=0},onend:()=>{clearTimeout(popInkT);popInkT=NATIVE?setTimeout(popRead,1500):0}});
+  pop.querySelector('.popink .qtools').onclick=e=>{const b=e.target.closest('[data-pq]');if(!b)return;e.stopPropagation();if(b.dataset.pq==='undo')popIB.undo();else{clearTimeout(popInkT);popInkT=0;popRead()}};
+}
+async function popRead(){popInkT=0;if(popBusy||!popInk.length||!popIB)return;const day=popInkDay,st=t=>{const x=pop.querySelector('#popStat');if(x)x.textContent=t};
+  const img=popIB.flat('#fff');
+  if(!NATIVE){if(samp){hidePop();readHandwriting([img])}return}
+  popBusy=true;st('Reading…');
+  try{const out=await nativeRead([img]);const its=out.items||[];
+    if(!its.length){st('Couldn’t read that — try writing a little bigger');popBusy=false;return}
+    its.forEach(x=>put({id:uid(),kind:x.kind,title:x.title,date:x.date||day,time:x.time||'',end:x.end||'',list:x.list||'personal',note:'',done:false,checks:{},created:Date.now()},true));
+    popInk=[];popBusy=false;
+    setTimeout(()=>{const el=document.querySelector(`[data-sel="${day}"],[data-hday="${day}"]`);if(el){popPinned=true;popEl=el;overPop=true;showPop(el,day);const x=pop.querySelector('#popStat');if(x)x.textContent=`Added ${its.map(i=>'“'+i.title+'”').join(', ')}`}},30)}
+  catch(e){st('Couldn’t read that — please try again')}
+  popBusy=false}
 
 }
 </script>
@@ -2382,5 +2490,29 @@ canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-web
 :root.settled .pop,:root.settled .dp{animation:none!important}
 </style>
 <script>setTimeout(()=>document.documentElement.classList.add('settled'),1800)</script>
+<style>
+.qink{grid-column:1/-1;display:grid;gap:6px;margin-top:4px}
+.qhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.qhead b{font-size:15px}
+.qhead .muted{font-size:13px;flex:1;min-width:140px}
+.qtools{display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center}
+.qtools .tl{font-size:13px;padding:4px 10px;min-height:30px}
+.qtools .sw{width:22px;height:22px;border-radius:50%;border:2px solid var(--paper);box-shadow:0 0 0 1.5px var(--line)}
+.qtools .sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
+.qpaper,.jpaper{padding:0!important;overflow:hidden;border-radius:12px}
+.inkc{display:block;width:100%;touch-action:none;cursor:crosshair;background:repeating-linear-gradient(to bottom,transparent 0 31px,color-mix(in srgb,var(--ink) 12%,transparent) 31px 32px)}
+#qCv{aspect-ratio:1000/160;background:linear-gradient(to bottom,transparent calc(70% - 1px),color-mix(in srgb,var(--ink) 18%,transparent) calc(70% - 1px) 70%,transparent 70%)}
+#jInk{aspect-ratio:1000/1100}
+.jih{margin-top:16px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.jih .qtools{margin-left:auto}
+#aTitle.qflash{box-shadow:0 0 0 3px color-mix(in srgb,var(--pink,#ff8fb8) 60%,transparent)!important;transition:box-shadow .2s}
+</style>
+<style>
+.popink{margin-top:10px;padding-top:8px;border-top:2px dashed var(--line);display:grid;gap:6px}
+.popink .qhead b{font-size:14px}.popink .qtools{margin-left:auto}
+.popink #popStat{font-size:12.5px}
+#popCv{aspect-ratio:1000/300}
+</style>
+<style>.qpaper{background:color-mix(in srgb,var(--paper) 94%,transparent)!important;background-image:none!important}#popCv{background:linear-gradient(to bottom,transparent calc(72% - 1px),color-mix(in srgb,var(--ink) 18%,transparent) calc(72% - 1px) 72%,transparent 72%)}</style>
 </body>
 </html>
