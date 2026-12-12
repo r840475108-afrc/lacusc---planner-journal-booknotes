@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=4;
+<script>/*LP_BOOT*/window.LP_VERSION=5;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -64,7 +64,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-2;background:var(--bg) v
 .ly[data-l=front]{--dp:30;--a:8;animation:sway 18s ease-in-out -3s infinite alternate}
 @keyframes sway{0%{transform:translate3d(calc(var(--a)*-1px),0,0) scale(1.012)}100%{transform:translate3d(calc(var(--a)*1px),calc(var(--a)*-.4px),0) scale(1.02)}}
 @keyframes drift{from{background-position:var(--x0,0px) var(--py,100%)}to{background-position:calc(var(--x0,0px) - var(--tw,1440px)) var(--py,100%)}}
-.still .ly{animation:none!important;translate:none!important}
+.still .ly{animation-play-state:paused!important}
 :root{--sceneDay:url(img/hd-strawberry-day.png);--sceneNight:url(img/hd-strawberry-night.png)}
 :root[data-pal=lavender]{--bg:light-dark(#e9dcff,#1f1530);--paper:light-dark(#faf6ff,#2e2240);--ink:light-dark(#35204f,#efe6ff);--soft:light-dark(#7d66a3,#b9a6d9);--line:light-dark(#c9b2f2,#4f3d6e);--pink:light-dark(#9b6cf0,#b48cff);--mint:light-dark(#dccbff,#5b3f8a);--mintInk:light-dark(#3d1f73,#efe6ff);--accent:light-dark(#7a3fe0,#c2a1ff);--shadow:4px 4px 0 light-dark(#c9b2f2,#0f0a18);--sceneDay:url(img/hd-lavender-day.png);--sceneNight:url(img/hd-lavender-night.png)}
 :root[data-pal=mint]{--bg:light-dark(#d4f3e4,#0f2a22);--paper:light-dark(#f3fcf7,#173a2f);--ink:light-dark(#143d2f,#dcf7ea);--soft:light-dark(#4f8a72,#8fc7ae);--line:light-dark(#9bdcc0,#2c5c4a);--pink:light-dark(#22b07a,#4fd9a0);--mint:light-dark(#c4f0da,#2f6b52);--mintInk:light-dark(#0d5236,#dcf7ea);--accent:light-dark(#0f8f5a,#5fe3ad);--shadow:4px 4px 0 light-dark(#9bdcc0,#07150f);--sceneDay:url(img/hd-mint-day.png);--sceneNight:url(img/hd-mint-night.png)}
@@ -2376,5 +2376,11 @@ canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-web
 }
 :root.sketch .secs button{position:relative;isolation:isolate}
 </style>
+<style>
+/* no flashing: outlines draw in once per launch only, not on every refresh */
+:root.settled.sketch .card::before,:root.settled.sketch .bk::before,:root.settled.sketch .ringbox::before,:root.settled.sketch .card::after,:root.settled.sketch .bk::after,:root.settled.sketch .ringbox::after{animation:none!important}
+:root.settled .pop,:root.settled .dp{animation:none!important}
+</style>
+<script>setTimeout(()=>document.documentElement.classList.add('settled'),1800)</script>
 </body>
 </html>
