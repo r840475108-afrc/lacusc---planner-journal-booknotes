@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=2;
+<script>/*LP_BOOT*/window.LP_VERSION=3;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -2360,6 +2360,18 @@ canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-web
 <style>
 :root.drawing .ly,:root.drawing .bubbles,:root.drawing .bubbles *{animation-play-state:paused!important}
 :root.drawing .card,:root.drawing .hm-tile{transition:none!important}
+</style>
+<style>
+/* tidy section bar: equal columns, single-line labels, icons on one line */
+.secs button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+@media(max-width:760px){
+  .secs{grid-template-columns:repeat(4,minmax(0,1fr))!important;column-gap:4px!important}
+  .secs button{justify-content:flex-start!important;padding:6px 2px 4px!important;gap:5px!important;min-width:0}
+  .secs button span{font-size:clamp(11px,3.3vw,14px)}
+  :root.sketch .secs button span{font-size:clamp(13px,4vw,17px);line-height:1.15;position:relative}
+  :root.sketch .secs button[aria-current=true]::after{left:12%!important;right:12%!important;bottom:5px!important;height:8px!important}
+}
+:root.sketch .secs button{position:relative;isolation:isolate}
 </style>
 </body>
 </html>
