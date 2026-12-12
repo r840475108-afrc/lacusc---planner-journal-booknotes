@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=7;
+<script>/*LP_BOOT*/window.LP_VERSION=8;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -141,7 +141,7 @@ header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:18p
   <input type="time" id="aTime" aria-label="Time (optional)">
   <select id="aList" aria-label="List"></select>
   <button class="btn" type="submit">Add</button>
-  <div class="qink" id="qInk" hidden><div class="qhead"><b>✎ Write a task</b><span class="muted" id="qStat">Write with your Pencil — it turns into a task</span><span class="qtools"><button type="button" class="tl" data-q="undo">Undo</button><button type="button" class="tl" data-q="clear">Clear</button><button type="button" class="tl" data-q="read">Turn into tasks</button></span></div><div class="paper qpaper"><canvas class="inkc" id="qCv" aria-label="Write a task by hand"></canvas></div></div>
+  <div class="qink" id="qInk" hidden><div class="qhead"><b>✎ Write a task</b><span class="muted" id="qStat">Write with your Pencil — it’s kept as you wrote it</span><span class="qtools"><button type="button" class="tl" data-q="undo">Undo</button><button type="button" class="tl" data-q="clear">Clear</button><button type="button" class="tl" data-q="read">Add</button></span></div><div class="paper qpaper"><canvas class="inkc" id="qCv" aria-label="Write a task by hand"></canvas></div></div>
   <div class="hw" id="hwBar" hidden><button type="button" class="btn ghost" id="hwWrite">Write by hand</button><label class="btn ghost filebtn">From a photo<input type="file" id="hwPhoto" accept="image/*" multiple class="vh"></label><span class="muted">Claude reads your writing and turns it into tasks</span></div>
 </form>
 
@@ -502,6 +502,7 @@ body{touch-action:manipulation}
 </style>
 <div class="ov" id="ov" hidden><form class="card dlg" id="edit">
   <h2 id="eHead">Edit</h2>
+  <div class="field" id="eHw" hidden><span>Your handwriting</span><img id="eHwImg" alt=""><button type="button" class="btn ghost" id="eHwDrop">Use the typed title instead</button></div>
   <label class="field">Title<input id="eTitle" required></label>
   <div class="row"><label class="field">Type<select id="eKind"><option value="task">Task</option><option value="event">Event</option></select></label><label class="field">List<select id="eList"></select></label></div>
   <div class="row"><label class="field">Date<input type="date" id="eDate"></label><label class="field">Time<input type="time" id="eTime"></label><label class="field">Ends<input type="time" id="eEnd"></label></div>
@@ -679,6 +680,7 @@ function persist(it){
   saveLocal();
 }
 function remove(id){if(mode==='db'&&col)col.doc(id).delete().catch(()=>{});else saveLocal()}
+function ttl(i){return i&&i.hw?`<img class="hwt" src="${i.hw}" alt="${esc(i.title||'Handwritten task')}">`:esc(i&&i.title||'')}
 function put(it,isNew){
   if(isNew&&hasDemo()){clearDemo()}
   items.set(it.id,it);persist(it);render();
@@ -702,7 +704,7 @@ function whenLabel(it){if(!it.date)return 'Someday';const t=today();if(it.date==
 function row(it,opt={}){
   const [ln,c]=LISTS[it.list]||LISTS.personal;const late=!it.done&&it.date&&it.date<today()&&it.kind==='task';
   return `<li class="it ${it.done?'done':''}"><button class="tick" data-tick="${it.id}" aria-label="${it.done?'Mark not done':'Mark done'}: ${esc(it.title)}">${check}</button>
-  <button class="body" data-edit="${it.id}"><span class="ttl">${esc(it.title)}</span><span class="meta">${it.time?`<span class="tag">${esc(it.time)}</span>`:''}${opt.date!==false||late?`<span class="tag ${late?'late':''}">${late?'Overdue · ':''}${whenLabel(it)}</span>`:''}<span class="tag"><span class="dot" style="background:${c}"></span>${ln}</span>${it.note?'<span class="tag">has notes</span>':''}${(it.att||[]).length?`<span class="tag">${clip} ${it.att.length} attached</span>`:''}</span></button></li>`;
+  <button class="body" data-edit="${it.id}"><span class="ttl">${ttl(it)}</span><span class="meta">${it.time?`<span class="tag">${esc(it.time)}</span>`:''}${opt.date!==false||late?`<span class="tag ${late?'late':''}">${late?'Overdue · ':''}${whenLabel(it)}</span>`:''}<span class="tag"><span class="dot" style="background:${c}"></span>${ln}</span>${it.note?'<span class="tag">has notes</span>':''}${(it.att||[]).length?`<span class="tag">${clip} ${it.att.length} attached</span>`:''}</span></button></li>`;
 }
 const list=(arr,opt)=>arr.length?`<ul class="items">${arr.map(i=>row(i,opt)).join('')}</ul>`:'';
 const tasks=()=>[...items.values()].filter(i=>i.kind==='task');
@@ -728,7 +730,7 @@ today(){
   const days=[...Array(7)].map((_,k)=>addDays(t,k-6));
   return `<div class="grid2"><section class="card"><h2>To do today</h2>${list(due,{date:false})||'<p class="empty">Nothing due — lovely! Add something above.</p>'}
     ${doneToday.length?`<details class="doneList"><summary>Done today (${doneToday.length})</summary>${list(doneToday,{date:false})}</details>`:''}</section>
-  <div style="display:grid;gap:18px;align-content:start">${potdCard()}<section class="card"><h2>Schedule</h2>${ev.length?`<ul class="sched">${ev.map(e=>`<li><span class="hr">${esc(e.time||'All day')}</span><button class="ev" style="--c:${(LISTS[e.list]||LISTS.personal)[1]}" data-edit="${e.id}"><b>${esc(e.title)}</b>${e.note?`<div class="muted">${esc(e.note)}</div>`:''}</button></li>`).join('')}</ul>`:'<p class="empty">No events today. Switch to Event above to add one.</p>'}</section>
+  <div style="display:grid;gap:18px;align-content:start">${potdCard()}<section class="card"><h2>Schedule</h2>${ev.length?`<ul class="sched">${ev.map(e=>`<li><span class="hr">${esc(e.time||'All day')}</span><button class="ev" style="--c:${(LISTS[e.list]||LISTS.personal)[1]}" data-edit="${e.id}"><b>${ttl(e)}</b>${e.note?`<div class="muted">${esc(e.note)}</div>`:''}</button></li>`).join('')}</ul>`:'<p class="empty">No events today. Switch to Event above to add one.</p>'}</section>
   <section class="card"><h2>Habits</h2>${habits().length?habitHead(days)+habits().map(h=>habitRow(h,days)).join(''):'<p class="empty">Track a habit in the Habits tab.</p>'}</section></div></div>`;
 },
 week(){
@@ -743,7 +745,7 @@ month(){
   const sel=onDay(selDay);
   return `<div class="nav"><button class="btn ghost" data-step="m-1" aria-label="Previous month">‹</button><h2>${fmt(first,{month:'long',year:'numeric'})}</h2><button class="btn ghost" data-go="today">Today</button><button class="btn ghost" data-step="m1" aria-label="Next month">›</button>${bigBtn()}${calBtn()}</div><div class="tools caltools" id="calTools" ${calWrite?'':'hidden'}>${calToolsHTML()}</div>
   <div class="month">${(SET.weekStart==='sun'?['Sun','Mon','Tue','Wed','Thu','Fri','Sat']:['Mon','Tue','Wed','Thu','Fri','Sat','Sun']).map(d=>`<div class="dow">${d}</div>`).join('')}
-  ${cells.map(d=>`<button class="cell ${parse(d).getMonth()!==c.getMonth()?'out':''} ${d===t?'now':''} ${d===selDay?'sel':''}" data-sel="${d}" aria-label="${fmt(d,{dateStyle:'full'})}, ${onDay(d).length} items">${stkHTML(d)}<span class="num">${parse(d).getDate()}<span class="wd"> ${fmt(d,{weekday:'long'})}</span></span>${onDay(d).slice(0,big()?999:4).map(i=>`<span class="chip ${i.done?'done':''}" style="--c:${(LISTS[i.list]||LISTS.personal)[1]}">${i.time?esc(i.time)+' ':''}${esc(i.title)}${(i.att||[]).length?' '+clip:''}</span>`).join('')}${onDay(d).length>(big()?999:4)?`<span class="more">+${onDay(d).length-4} more</span>`:''}${big()&&!onDay(d).length&&parse(d).getMonth()===c.getMonth()?'<span class="more free">Free</span>':''}<span class="dots">${onDay(d).slice(0,6).map(i=>`<span class="dot" style="background:${(LISTS[i.list]||LISTS.personal)[1]};${i.done?'opacity:.35':''}"></span>`).join('')}</span></button>`).join('')}</div>
+  ${cells.map(d=>`<button class="cell ${parse(d).getMonth()!==c.getMonth()?'out':''} ${d===t?'now':''} ${d===selDay?'sel':''}" data-sel="${d}" aria-label="${fmt(d,{dateStyle:'full'})}, ${onDay(d).length} items">${stkHTML(d)}<span class="num">${parse(d).getDate()}<span class="wd"> ${fmt(d,{weekday:'long'})}</span></span>${onDay(d).slice(0,big()?999:4).map(i=>`<span class="chip ${i.done?'done':''}" style="--c:${(LISTS[i.list]||LISTS.personal)[1]}">${i.time?esc(i.time)+' ':''}${ttl(i)}${(i.att||[]).length?' '+clip:''}</span>`).join('')}${onDay(d).length>(big()?999:4)?`<span class="more">+${onDay(d).length-4} more</span>`:''}${big()&&!onDay(d).length&&parse(d).getMonth()===c.getMonth()?'<span class="more free">Free</span>':''}<span class="dots">${onDay(d).slice(0,6).map(i=>`<span class="dot" style="background:${(LISTS[i.list]||LISTS.personal)[1]};${i.done?'opacity:.35':''}"></span>`).join('')}</span></button>`).join('')}</div>
   <section class="card" style="margin-top:18px"><h2>${fmt(selDay,{weekday:'long',day:'numeric',month:'long'})}<button class="btn ghost" style="margin-left:auto" data-addon="${selDay}">Add here</button></h2><div class="dstk">${stickersOn(selDay).map(x=>`<button class="s" data-unstk="${x.id}" title="Tap twice to remove" aria-label="Sticker, tap twice to remove"><img src="${esc(photoSrc(x.ref,true))}" alt=""></button>`).join('')}<button class="btn ghost" data-addstk="${selDay}">Add a sticker</button></div>${list(sel,{date:false})||'<p class="empty">Nothing planned.</p>'}</section>`;
 },
 lists(){
@@ -877,13 +879,13 @@ function timeGrid(days,t){
     const ev=onDay(d).filter(i=>i.time).map(i=>{let st=Math.max(HH0*60,Math.min(mins(i.time),HH1*60-30));let en=i.end&&mins(i.end)>mins(i.time)?mins(i.end):st+60;en=Math.min(Math.max(en,st+50),HH1*60);return{i,st,en}}).sort((a,b)=>a.st-b.st);
     let cl=[],end=-1;ev.forEach(e=>{if(e.st>=end){cl.push([]);}cl[cl.length-1].push(e);end=Math.max(end,e.en)});
     cl.forEach(g=>{const lanes=[];g.forEach(e=>{let k=lanes.findIndex(x=>x<=e.st);if(k<0){k=lanes.length;lanes.push(0)}lanes[k]=e.en;e.k=k});g.forEach(e=>e.n=lanes.length)});
-    return ev.map(({i,st,en,k,n})=>`<button class="blk ${i.done?'done':''}" data-edit="${i.id}" style="--c:${(LISTS[i.list]||LISTS.personal)[1]};top:calc(var(--hh)*${(st-HH0*60)/60});height:calc(var(--hh)*${(en-st)/60} - 2px);left:calc(${k/n*100}% + 2px);width:calc(${100/n}% - 5px)"><b>${esc(i.time)}${i.end?'–'+esc(i.end):''}</b>${i.kind==='task'?(i.done?'✓ ':'○ '):''}${esc(i.title)}</button>`).join('')+(d===t&&nm>=HH0*60&&nm<HH1*60?`<i class="nowl" style="top:calc(var(--hh)*${(nm-HH0*60)/60})"></i>`:'');
+    return ev.map(({i,st,en,k,n})=>`<button class="blk ${i.done?'done':''}" data-edit="${i.id}" style="--c:${(LISTS[i.list]||LISTS.personal)[1]};top:calc(var(--hh)*${(st-HH0*60)/60});height:calc(var(--hh)*${(en-st)/60} - 2px);left:calc(${k/n*100}% + 2px);width:calc(${100/n}% - 5px)"><b>${esc(i.time)}${i.end?'–'+esc(i.end):''}</b>${i.kind==='task'?(i.done?'✓ ':'○ '):''}${ttl(i)}</button>`).join('')+(d===t&&nm>=HH0*60&&nm<HH1*60?`<i class="nowl" style="top:calc(var(--hh)*${(nm-HH0*60)/60})"></i>`:'');
   };
   return `<div class="tg" style="--rows:${rows}"><div class="tgh" style="border-left:0"></div>${days.map(d=>`<div class="tgh ${d===t?'now':''}" data-hday="${d}"><b>${fmt(d,{weekday:'short'})}</b><span>${parse(d).getDate()}</span>${stkHTML(d)}</div>`).join('')}
   <div class="tgl">To do</div>${days.map(d=>`<div class="tga">${onDay(d).filter(i=>!i.time).map(miniItem).join('')}</div>`).join('')}
   <div class="tgt">${[...Array(rows)].map((_,h)=>h?`<span style="top:calc(var(--hh)*${h})">${pad(HH0+h)}:00</span>`:'').join('')}</div>${days.map(d=>`<div class="tgc ${d===t?'now':''}" data-day="${d}" title="Click an empty spot to add at that time">${col(d)}</div>`).join('')}</div>`;
 }
-function miniItem(i){const c=(LISTS[i.list]||LISTS.personal)[1];return `<button class="mini ${i.done?'done':''}" style="--c:${c}" data-edit="${i.id}">${i.time?`<b>${esc(i.time)}</b> `:''}${i.kind==='task'?(i.done?'✓ ':'○ '):''}${esc(i.title)}${(i.att||[]).length?' '+clip:''}</button>`}
+function miniItem(i){const c=(LISTS[i.list]||LISTS.personal)[1];return `<button class="mini ${i.done?'done':''}" style="--c:${c}" data-edit="${i.id}">${i.time?`<b>${esc(i.time)}</b> `:''}${i.kind==='task'?(i.done?'✓ ':'○ '):''}${ttl(i)}${(i.att||[]).length?' '+clip:''}</button>`}
 
 const pixCache={};let sceneKey='';
 function pixelate(src){return new Promise((res,rej)=>{const img=new Image();img.onload=()=>{try{const w=150,h=Math.max(1,Math.round(img.naturalHeight/img.naturalWidth*w)),c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(img,0,0,w,h);
@@ -972,7 +974,7 @@ function openEdit(id){const it=items.get(id);if(!it)return;editing=id;
   $('#eHead').textContent=it.kind==='habit'?'Edit habit':'Edit';$('#eTitle').value=it.title;$('#eKind').value=it.kind==='habit'?'task':it.kind;$('#eKind').disabled=it.kind==='habit';
   $('#eList').value=it.list;$('#eDate').value=it.date||'';$('#eTime').value=it.time||'';$('#eEnd').value=it.end||'';$('#eDone').checked=!!it.done;$('#eDoneL').hidden=it.kind==='habit';$('#eNote').value=it.note||'';
   document.querySelectorAll('#eDate,#eTime,#eEnd').forEach(x=>x.closest('label').hidden=it.kind==='habit');
-  $('#eAttBox').hidden=it.kind==='habit';$('#eAttMsg').textContent='';refreshAtt();$('#ov').hidden=false;$('#eTitle').focus()}
+  $('#eAttBox').hidden=it.kind==='habit';$('#eAttMsg').textContent='';refreshAtt();$('#ov').hidden=false;{const h=$('#eHw');h.hidden=!it.hw;if(it.hw)$('#eHwImg').src=it.hw;$('#eTitle').closest('label').firstChild.textContent=it.hw?'Read as (used for sorting & search)':'Title'}if(!it.hw)$('#eTitle').focus()}
 const close=()=>{$('#ov').hidden=true;editing=null};
 $('#eCancel').onclick=close;$('#ov').onclick=e=>{if(e.target.id==='ov')close()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#ov').hidden&&$('#padOv').hidden&&$('#viewer').hidden)close()});
@@ -988,7 +990,7 @@ let popDay='',popT=0,overPop=false;
 function showPop(el,d){
   clearTimeout(popT);popDay=d;
   const its=onDay(d),open=its.filter(i=>i.kind==='task'&&!i.done).length;
-  pop.innerHTML=`<h3>${fmt(d,{weekday:'long',day:'numeric',month:'long'})}</h3>`+(its.length?`<ul>${its.map(i=>{const[ln,c]=LISTS[i.list]||LISTS.personal;return `<li class="${i.done?'done':''}" style="--c:${c}"><span class="pt">${i.time?esc(i.time)+(i.end?'–'+esc(i.end):''):(i.kind==='task'?'To do':'All day')}</span><div class="pbody">${i.kind==='task'?`<button class="ptick" data-ptick="${i.id}" aria-label="${i.done?'Mark not done':'Mark done'}: ${esc(i.title)}">${i.done?check:''}</button>`:''}<button class="popen" data-pedit="${i.id}"><b>${esc(i.title)}</b><span class="tag"><span class="dot" style="background:${c}"></span>${ln} · ${i.kind==='event'?'Event':'Task'}${i.kind==='task'&&!i.done&&d<today()?' · <span class="late">Overdue</span>':''}</span>${i.note?`<p>${esc(i.note)}</p>`:''}${attThumbs(i)}</button></div></li>`}).join('')}</ul><div class="sum">${its.length} item${its.length>1?'s':''}${open?` · ${open} task${open>1?'s':''} still to do`:' · all tasks done'}</div>`:'<p class="muted">Nothing planned — a free day!</p>')+`<button class="btn ghost padd" data-padd="${d}">Add to this day</button>`;
+  pop.innerHTML=`<h3>${fmt(d,{weekday:'long',day:'numeric',month:'long'})}</h3>`+(its.length?`<ul>${its.map(i=>{const[ln,c]=LISTS[i.list]||LISTS.personal;return `<li class="${i.done?'done':''}" style="--c:${c}"><span class="pt">${i.time?esc(i.time)+(i.end?'–'+esc(i.end):''):(i.kind==='task'?'To do':'All day')}</span><div class="pbody">${i.kind==='task'?`<button class="ptick" data-ptick="${i.id}" aria-label="${i.done?'Mark not done':'Mark done'}: ${esc(i.title)}">${i.done?check:''}</button>`:''}<button class="popen" data-pedit="${i.id}"><b>${ttl(i)}</b><span class="tag"><span class="dot" style="background:${c}"></span>${ln} · ${i.kind==='event'?'Event':'Task'}${i.kind==='task'&&!i.done&&d<today()?' · <span class="late">Overdue</span>':''}</span>${i.note?`<p>${esc(i.note)}</p>`:''}${attThumbs(i)}</button></div></li>`}).join('')}</ul><div class="sum">${its.length} item${its.length>1?'s':''}${open?` · ${open} task${open>1?'s':''} still to do`:' · all tasks done'}</div>`:'<p class="muted">Nothing planned — a free day!</p>')+`<button class="btn ghost padd" data-padd="${d}">Add to this day</button>`;
   if(popPinned)popInkMount(d);
   pop.hidden=false;pop.scrollTop=0;
   const r=el.getBoundingClientRect(),pw=pop.offsetWidth,ph=pop.offsetHeight,W=innerWidth,H=innerHeight;
@@ -1719,7 +1721,7 @@ function homeView(){
   const ico=k=>{const el=document.querySelector(`#secs [data-sec=${k}] svg.px`);return el?el.outerHTML:''};
   const locked=k=>typeof UNLOCKED!=='undefined'&&!UNLOCKED&&k!=='planner';
   const tile=(k,title,desc,body)=>`<button type="button" class="hm-tile" data-go="${k}"><span class="hm-top"><span class="hm-ico">${ico(k)}</span><span class="hm-tt"><b>${title}</b><small>${desc}</small></span>${locked(k)?'<span class="hm-lock">Unlock</span>':'<span class="hm-arrow" aria-hidden="true">›</span>'}</span><span class="hm-body">${body}</span></button>`;
-  const pl=`<span class="hm-line"><b>${T.length}</b> to do today${ev?` · next: <b>${esc(ev.title)}</b>${ev.time?' '+ev.time:''}`:''}</span>`+(T.slice(0,3).map(i=>`<span class="hm-li"><i></i>${esc(i.title)}</span>`).join('')||'<span class="hm-li muted">All clear — enjoy your day</span>');
+  const pl=`<span class="hm-line"><b>${T.length}</b> to do today${ev?` · next: <b>${ttl(ev)}</b>${ev.time?' '+ev.time:''}`:''}</span>`+(T.slice(0,3).map(i=>`<span class="hm-li"><i></i>${ttl(i)}</span>`).join('')||'<span class="hm-li muted">All clear — enjoy your day</span>');
   const jo=mood?`<span class="hm-mood">${faceSVG(mood[0])}<span>Feeling <b>${mood[1].toLowerCase()}</b> today</span></span>`:`<span class="hm-line">How are you feeling today?</span>`;
   const jo2=`<span class="hm-li muted">${streak?`${streak}-day writing streak`:'Write a little to start a streak'}</span>`;
   const bo=rb?`<span class="hm-line">Reading <b>${esc(rb.title)}</b></span><span class="hm-prog"><i style="width:${pct}%"></i></span><span class="hm-li muted">${pct?pct+'% · ':''}${books().length} book${books().length===1?'':'s'} on your shelf</span>`:`<span class="hm-line">${books().length?books().length+' books on your shelf':'Add the book you’re reading'}</span>`;
@@ -1836,24 +1838,13 @@ function inkBox(cv,o){
   const box=$('#qInk'),cv=$('#qCv');if(!box||!cv)return;
   const canRead=()=>NATIVE||!!samp;
   let ink=[],t=0,busy=false;const stat=m=>{$('#qStat').textContent=m};
-  const show=()=>{box.hidden=!canRead()};show();setTimeout(show,1500);setTimeout(show,4000);
-  const ib=inkBox(cv,{ratio:.16,w:4,get:()=>ink,set:a=>{ink=a},gate:()=>{if(!UNLOCKED){openUnlock('hand');return false}return true},
-    onstart:()=>clearTimeout(t),onend:()=>{clearTimeout(t);if(NATIVE)t=setTimeout(read,1500)}});
-  async function read(){if(busy||!ink.length)return;
-    const lines=Math.max(1,Math.round((Math.max(...ink.map(s=>Math.max(...s.p.filter((_,i)=>i%3===1))))-Math.min(...ink.map(s=>Math.min(...s.p.filter((_,i)=>i%3===1)))))/90));
-    const img=ib.flat('#fff');
-    if(!NATIVE){readHandwriting([img]);ink=[];ib.draw();return}
-    busy=true;stat('Reading…');
-    try{const out=await nativeRead([img]);const its=out.items||[];
-      if(its.length>1){ink=[];ib.draw();readHandwriting([img]);stat('Write with your Pencil — it turns into a task')}
-      else if(its.length===1){const x=its[0];$('#aTitle').value=x.title;if(x.date)$('#aDate').value=x.date;if(x.time)$('#aTime').value=x.time;
-        const sb=document.querySelector(`#addForm .seg [data-k="${x.kind}"]`);if(sb)sb.click();const ls=$('#aList');if(ls&&x.list&&[...ls.options].some(o=>o.value===x.list))ls.value=x.list;
-        ink=[];ib.draw();stat(`Got “${x.title}” — tap Add, or keep writing`);$('#aTitle').classList.add('qflash');setTimeout(()=>$('#aTitle').classList.remove('qflash'),900)}
-      else stat('Couldn’t read that — try writing a little bigger')}
-    catch(e){stat('Couldn’t read that — please try again')}
-    busy=false}
+  const show=()=>{box.hidden=false};show();setTimeout(show,1500);setTimeout(show,4000);
+  const ib=inkBox(cv,{ratio:.16,w:4,get:()=>ink,set:a=>{ink=a},onstart:()=>clearTimeout(t),onend:()=>{clearTimeout(t);t=setTimeout(read,1600)}});
+  async function read(){if(busy||!ink.length)return;busy=true;stat('Sorting…');
+    const fd=$('#aDate').value||'';const r=await addHandwritten(ink,fd);busy=false;
+    if(r.length){ink=[];ib.draw();ib.st.undo=[];stat(r.length===1?`Added · ${r[0]}`:`Added ${r.length} handwritten tasks`)}else stat('Write with your Pencil — it’s kept as you wrote it')}
   box.querySelector('.qtools').onclick=e=>{const b=e.target.closest('[data-q]');if(!b)return;const q=b.dataset.q;
-    if(q==='undo')ib.undo();else if(q==='clear'){ib.clear();stat('Write with your Pencil — it turns into a task')}else if(q==='read'){if(!UNLOCKED){openUnlock('hand');return}clearTimeout(t);read()}};
+    if(q==='undo')ib.undo();else if(q==='clear'){ib.clear();stat('Write with your Pencil — it’s kept as you wrote it')}else if(q==='read'){clearTimeout(t);read()}};
 })();
 
 /* journal: handwritten diary page per day */
@@ -1881,24 +1872,47 @@ $('#view').addEventListener('click',e=>{if(popLastPT==='mouse'||calWrite||calStr
   setTimeout(()=>{const el=document.querySelector(`[data-sel="${day}"],[data-hday="${day}"]`);if(!el)return;popPinned=true;popEl=el;overPop=true;showPop(el,day)},0)});
 function popInkMount(d){
   if(popInkDay!==d){popInk=[];popInkDay=d}
-  const canRead=NATIVE||!!samp;
-  pop.insertAdjacentHTML('beforeend',`<div class="popink"><div class="qhead"><b>✎ Write a task</b><span class="qtools"><button type="button" class="tl" data-pq="undo">Undo</button><button type="button" class="tl" data-pq="read">Add</button></span></div><div class="paper qpaper"><canvas class="inkc" id="popCv" aria-label="Write a task for this day"></canvas></div><span class="muted" id="popStat">${canRead?'Write with your Pencil — it’s added to this day':'Handwriting needs the app'}</span></div>`);
+  const canRead=true;
+  pop.insertAdjacentHTML('beforeend',`<div class="popink"><div class="qhead"><b>✎ Write a task</b><span class="qtools"><button type="button" class="tl" data-pq="undo">Undo</button><button type="button" class="tl" data-pq="read">Add</button></span></div><div class="paper qpaper"><canvas class="inkc" id="popCv" aria-label="Write a task for this day"></canvas></div><span class="muted" id="popStat">Write with your Pencil — kept as you wrote it</span></div>`);
   if(popIB)popIB.stop();
-  popIB=inkBox(pop.querySelector('#popCv'),{ratio:.3,w:5,get:()=>popInk,set:a=>{popInk=a},gate:()=>{if(!UNLOCKED){openUnlock('hand');return false}return true},
-    onstart:()=>{clearTimeout(popInkT);popInkT=0},onend:()=>{clearTimeout(popInkT);popInkT=NATIVE?setTimeout(popRead,1500):0}});
+  popIB=inkBox(pop.querySelector('#popCv'),{ratio:.3,w:5,get:()=>popInk,set:a=>{popInk=a},
+    onstart:()=>{clearTimeout(popInkT);popInkT=0},onend:()=>{clearTimeout(popInkT);popInkT=setTimeout(popRead,1600)}});
   pop.querySelector('.popink .qtools').onclick=e=>{const b=e.target.closest('[data-pq]');if(!b)return;e.stopPropagation();if(b.dataset.pq==='undo')popIB.undo();else{clearTimeout(popInkT);popInkT=0;popRead()}};
 }
-async function popRead(){popInkT=0;if(popBusy||!popInk.length||!popIB)return;const day=popInkDay,st=t=>{const x=pop.querySelector('#popStat');if(x)x.textContent=t};
-  const img=popIB.flat('#fff');
-  if(!NATIVE){if(samp){hidePop();readHandwriting([img])}return}
-  popBusy=true;st('Reading…');
-  try{const out=await nativeRead([img]);const its=out.items||[];
-    if(!its.length){st('Couldn’t read that — try writing a little bigger');popBusy=false;return}
-    its.forEach(x=>put({id:uid(),kind:x.kind,title:x.title,date:x.date||day,time:x.time||'',end:x.end||'',list:x.list||'personal',note:'',done:false,checks:{},created:Date.now()},true));
-    popInk=[];popBusy=false;
-    setTimeout(()=>{const el=document.querySelector(`[data-sel="${day}"],[data-hday="${day}"]`);if(el){popPinned=true;popEl=el;overPop=true;showPop(el,day);const x=pop.querySelector('#popStat');if(x)x.textContent=`Added ${its.map(i=>'“'+i.title+'”').join(', ')}`}},30)}
-  catch(e){st('Couldn’t read that — please try again')}
-  popBusy=false}
+async function popRead(){popInkT=0;if(popBusy||!popInk.length||!popIB)return;const day=popInkDay;popBusy=true;
+  const st=t=>{const x=pop.querySelector('#popStat');if(x)x.textContent=t};st('Sorting…');
+  const r=await addHandwritten(popInk,day);popInk=[];popBusy=false;
+  setTimeout(()=>{const el=document.querySelector(`[data-sel="${day}"],[data-hday="${day}"]`);if(el){popPinned=true;popEl=el;overPop=true;showPop(el,day);const x=pop.querySelector('#popStat');if(x)x.textContent=r.length?(r.length===1?'Added · '+r[0]:`Added ${r.length} handwritten tasks`):''}},30)}
+
+
+/* handwritten tasks: each written line stays as your handwriting; reading only sorts it */
+function inkRows(strokes){
+  const yr=s=>{let a=1e9,b=-1e9;for(let i=1;i<s.p.length;i+=3){a=Math.min(a,s.p[i]);b=Math.max(b,s.p[i])}return [a,b]};
+  const ss=strokes.map(s=>({s,r:yr(s)})).sort((x,y)=>(x.r[0]+x.r[1])-(y.r[0]+y.r[1]));const rows=[];
+  for(const o of ss){const row=rows.find(r=>o.r[0]<=r.b+12&&o.r[1]>=r.a-12);if(row){row.list.push(o.s);row.a=Math.min(row.a,o.r[0]);row.b=Math.max(row.b,o.r[1])}else rows.push({a:o.r[0],b:o.r[1],list:[o.s]})}
+  // tiny marks (i-dots, accents) join the nearest line
+  const big=rows.filter(r=>r.b-r.a>14||r.list.length>1);rows.filter(r=>!big.includes(r)).forEach(r=>{if(!big.length){big.push(r);return}const n=big.reduce((m,x)=>Math.abs((x.a+x.b)/2-(r.a+r.b)/2)<Math.abs((m.a+m.b)/2-(r.a+r.b)/2)?x:m);n.list.push(...r.list);n.a=Math.min(n.a,r.a);n.b=Math.max(n.b,r.b)});
+  return big.sort((x,y)=>x.a-y.a).map(r=>r.list);
+}
+function inkCrop(strokes,bg){
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;strokes.forEach(s=>{for(let i=0;i<s.p.length;i+=3){x0=Math.min(x0,s.p[i]);x1=Math.max(x1,s.p[i]);y0=Math.min(y0,s.p[i+1]);y1=Math.max(y1,s.p[i+1])}});
+  const pad=10;x0-=pad;y0-=pad;x1+=pad;y1+=pad;const k=Math.max(.6,Math.min(2.2,96/Math.max(20,y1-y0)));
+  const full=document.createElement('canvas');full.width=Math.round(1000*k);full.height=Math.round((y1+pad)*k);const f=full.getContext('2d');strokes.forEach(s=>paint(f,s));
+  const out=document.createElement('canvas');out.width=Math.max(8,Math.round((x1-x0)*k));out.height=Math.max(8,Math.round((y1-y0)*k));const o=out.getContext('2d');
+  if(bg){o.fillStyle=bg;o.fillRect(0,0,out.width,out.height)}o.drawImage(full,Math.round(x0*k),Math.round(y0*k),out.width,out.height,0,0,out.width,out.height);return out}
+async function addHandwritten(strokes,fallbackDate){
+  const rows=inkRows(strokes),done=[];let n=0;
+  for(const row of rows){
+    const hw=inkCrop(row).toDataURL('image/png');let txt='',x=null;
+    if(NATIVE){try{const r=await LN.readText({image:inkCrop(row,'#fff').toDataURL('image/jpeg',.92)});txt=(r&&r.lines||[]).map(l=>l.text).join(' ').trim()}catch(e){}}
+    if(txt)x=parseLine(txt);
+    const it={id:uid(),kind:x?x.kind:'task',title:(x&&x.title)||txt||'Handwritten task',hw,date:(x&&x.date)||fallbackDate||'',time:(x&&x.time)||'',end:(x&&x.end)||'',list:(x&&x.list)||'personal',note:'',done:false,checks:{},created:Date.now()+n++};
+    if(it.kind==='event'&&!it.date)it.date=today();
+    put(it,true);
+    const L=(LISTS[it.list]||LISTS.personal)[0];done.push([it.date?whenLabel(it):'',it.time,L,it.kind==='event'?'Event':'Task'].filter(Boolean).join(' · '));
+  }
+  return done}
+$('#eHwDrop').onclick=()=>{const it={...items.get(editing)};if(!it.id)return;delete it.hw;it.title=$('#eTitle').value.trim()||it.title;it.updated=Date.now();put(it);$('#eHw').hidden=true;$('#eTitle').closest('label').firstChild.textContent='Title';$('#eTitle').focus()};
 
 }
 </script>
@@ -2520,5 +2534,12 @@ canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-web
 </style>
 <style>.qpaper{background:color-mix(in srgb,var(--paper) 94%,transparent)!important;background-image:none!important}#popCv{background:linear-gradient(to bottom,transparent calc(72% - 1px),color-mix(in srgb,var(--ink) 18%,transparent) calc(72% - 1px) 72%,transparent 72%)}</style>
 <style>#ink,#pad,#bkInk,.inkc{touch-action:pan-y!important}</style>
+<style>
+img.hwt{height:1.65em;max-width:100%;width:auto;vertical-align:middle;object-fit:contain;object-position:left center;display:inline-block;margin:-.2em 0}
+.chip img.hwt,.mini img.hwt,.blk img.hwt,.hm-li img.hwt{height:1.35em}
+:root[data-theme=dark] img.hwt,.dark img.hwt{filter:invert(1) hue-rotate(180deg)}
+#eHw{display:grid;gap:6px}#eHw img{max-width:100%;max-height:120px;object-fit:contain;object-position:left;background:var(--paper);border-radius:10px;padding:6px;border:1px solid var(--line)}
+#eHw .btn{justify-self:start}
+</style>
 </body>
 </html>
