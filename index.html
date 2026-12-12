@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=6;
+<script>/*LP_BOOT*/window.LP_VERSION=7;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -817,7 +817,7 @@ function down(e){
   stroke={t:tool==='hl'?'h':'p',c:tool==='hl'?hlC:inkC,w:tool==='hl'?penSize*6:penSize,p:p};
 }
 function move(e){
-  if(panY!==null&&e.pointerType==='touch'){window.scrollBy(0,panY-e.clientY);panY=e.clientY;return}
+  if(panY!==null&&e.pointerType==='touch'){panY=e.clientY;return}
   if(!stroke&&!erasing)return;e.preventDefault();
   const cv=e.currentTarget,evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
   for(const ev of (evs.length?evs:[e])){const p=pt(ev,cv);
@@ -1095,7 +1095,7 @@ padCv.onpointerdown=e=>{
   if(padTool==='eraser'){padErase=true;padEraseAt(p);return}
   padStroke={t:'p',c:padC,w:4,p:p}};
 padCv.onpointermove=e=>{
-  if(padPan!==null&&e.pointerType==='touch'){$('.padbox').scrollBy(0,padPan-e.clientY);padPan=e.clientY;return}
+  if(padPan!==null&&e.pointerType==='touch'){padPan=e.clientY;return}
   if(!padStroke&&!padErase)return;e.preventDefault();
   const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
   for(const ev of (evs.length?evs:[e])){const p=pt(ev,padCv,700);if(padErase){padEraseAt(p);continue}
@@ -1502,7 +1502,7 @@ function mountBookInk(){
     const p=pt(e,cv,1400);if(bkTool==='eraser'){bkErase=true;bkEraseAt(p);return}
     bkStroke={t:bkTool==='hl'?'h':'p',c:bkTool==='hl'?bkH:bkC,w:bkTool==='hl'?21:3.5,p:p}};
   cv.onpointermove=e=>{
-    if(bkPan!==null&&e.pointerType==='touch'){window.scrollBy(0,bkPan-e.clientY);bkPan=e.clientY;return}
+    if(bkPan!==null&&e.pointerType==='touch'){bkPan=e.clientY;return}
     if(!bkStroke&&!bkErase)return;e.preventDefault();
     const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
     for(const ev of (evs.length?evs:[e])){const p=pt(ev,cv,1400);if(bkErase){bkEraseAt(p);continue}const a=bkStroke.p,L=a.length;if(Math.hypot(p[0]-a[L-3],p[1]-a[L-2])<2)continue;a.push(...p);if(bkStroke.t==='p')segLive(cv.getContext('2d'),bkStroke,a.length/3-1)}
@@ -1751,7 +1751,12 @@ $('#view').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if
   document.addEventListener('selectstart',e=>{const t=e.target&&e.target.closest?e.target:e.target&&e.target.parentElement;if(!t||!t.closest('input,textarea,[contenteditable=true],.selectable'))e.preventDefault()});
   document.addEventListener('contextmenu',e=>{if(e.target&&e.target.tagName==='CANVAS')e.preventDefault()});
   /* writing surfaces own every touch: stops iPad Scribble, the magnifier and gestures from swallowing the first Pencil stroke */
-  const own=e=>{if(e.target&&e.target.tagName==='CANVAS'&&e.cancelable)e.preventDefault()};
+  /* writing pages: Pencil writes, a finger scrolls natively (smooth, with momentum) */
+  let penT=0;addEventListener('pointerdown',e=>{if(e.pointerType==='pen')penT=Date.now()},true);addEventListener('pointermove',e=>{if(e.pointerType==='pen')penT=Date.now()},true);
+  const own=e=>{const t=e.target;if(!t||t.tagName!=='CANVAS'||!e.cancelable)return;
+    if(t.classList.contains('calink')){e.preventDefault();return}
+    const ts=[...(e.touches||[]),...(e.changedTouches||[])];
+    if(fingerDraw||ts.some(x=>x.touchType==='stylus')||Date.now()-penT<2500)e.preventDefault()};
   addEventListener('touchstart',own,{capture:true,passive:false});addEventListener('touchmove',own,{capture:true,passive:false});
   addEventListener('touchend',own,{capture:true,passive:false});
 })();
@@ -1812,7 +1817,7 @@ function inkBox(cv,o){
     const p=pt(e,cv,H());if(st.tool==='eraser'){st.erase=true;eraseAt(p);return}
     st.stroke={t:'p',c:o.color?o.color():INKS[0],w:o.w||3.5,p:p}};
   cv.onpointermove=e=>{
-    if(st.pan!==null&&e.pointerType==='touch'){window.scrollBy(0,st.pan-e.clientY);st.pan=e.clientY;return}
+    if(st.pan!==null&&e.pointerType==='touch'){st.pan=e.clientY;return}
     if(!st.stroke&&!st.erase)return;e.preventDefault();
     const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
     for(const ev of (evs.length?evs:[e])){const p=pt(ev,cv,H());if(st.erase){eraseAt(p);continue}
@@ -2514,5 +2519,6 @@ canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-web
 #popCv{aspect-ratio:1000/300}
 </style>
 <style>.qpaper{background:color-mix(in srgb,var(--paper) 94%,transparent)!important;background-image:none!important}#popCv{background:linear-gradient(to bottom,transparent calc(72% - 1px),color-mix(in srgb,var(--ink) 18%,transparent) calc(72% - 1px) 72%,transparent 72%)}</style>
+<style>#ink,#pad,#bkInk,.inkc{touch-action:pan-y!important}</style>
 </body>
 </html>
