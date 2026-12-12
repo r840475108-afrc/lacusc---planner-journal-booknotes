@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=3;
+<script>/*LP_BOOT*/window.LP_VERSION=4;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -808,6 +808,7 @@ function down(e){
   const cv=e.currentTarget;
   if(e.pointerType==='pen'&&fingerDraw){fingerDraw=false;try{localStorage.setItem('cutePlanner.pen','1')}catch(_){}$('#tools').innerHTML=toolsHTML()}
   if(e.pointerType==='touch'&&!fingerDraw){panY=e.clientY;return}
+  if(e.pointerType==='pen')panY=null;
   e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}
   undoStack.push(cur.ink);if(undoStack.length>40)undoStack.shift();
   const p=pt(e,cv);
@@ -825,7 +826,7 @@ function move(e){
   if(stroke&&stroke.t==='h')rafOnce('note',()=>{drawInk();if(stroke)paint(cv.getContext('2d'),stroke)})
 }
 function up(e){
-  if(panY!==null){panY=null;return}
+  if(e.pointerType!=='pen'&&panY!==null){panY=null;return}if(e.pointerType==='pen')panY=null;
   if(stroke){if(stroke.p.length===3)stroke.p.push(stroke.p[0]+1,stroke.p[1],stroke.p[2]);cur.ink=[...cur.ink,stroke];stroke=null;drawInk();markDirty()}
   else if(erasing){erasing=false;markDirty()}
 }
@@ -1085,6 +1086,7 @@ const padCv=$('#pad');
 padCv.onpointerdown=e=>{
   if(e.pointerType==='pen'&&fingerDraw){fingerDraw=false;try{localStorage.setItem('cutePlanner.pen','1')}catch(_){}$('#padTools').innerHTML=padTools()}
   if(e.pointerType==='touch'&&!fingerDraw){padPan=e.clientY;return}
+  if(e.pointerType==='pen')padPan=null;
   e.preventDefault();try{padCv.setPointerCapture(e.pointerId)}catch(_){}
   padUndo.push(padInk);const p=pt(e,padCv,700);
   if(padTool==='eraser'){padErase=true;padEraseAt(p);return}
@@ -1095,7 +1097,7 @@ padCv.onpointermove=e=>{
   const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
   for(const ev of (evs.length?evs:[e])){const p=pt(ev,padCv,700);if(padErase){padEraseAt(p);continue}
     const a=padStroke.p,L=a.length;if(Math.hypot(p[0]-a[L-3],p[1]-a[L-2])<2)continue;a.push(...p);segLive(padCv.getContext('2d'),padStroke,a.length/3-1)}};
-padCv.onpointerup=padCv.onpointercancel=()=>{if(padPan!==null){padPan=null;return}
+padCv.onpointerup=padCv.onpointercancel=e=>{if(e.pointerType!=='pen'&&padPan!==null){padPan=null;return}if(e.pointerType==='pen')padPan=null;
   if(padStroke){if(padStroke.p.length===3)padStroke.p.push(padStroke.p[0]+1,padStroke.p[1],padStroke.p[2]);padInk=[...padInk,padStroke];padStroke=null;padDraw()}padErase=false};
 function padEraseAt(p){const n=padInk.length;padInk=padInk.filter(s=>{for(let i=0;i<s.p.length;i+=3)if(Math.hypot(s.p[i]-p[0],s.p[i+1]-p[1])<22)return false;return true});if(padInk.length!==n)padDraw()}
 $('#padCancel').onclick=()=>{$('#padOv').hidden=true};
@@ -1260,7 +1262,7 @@ function calMove(e){
   rafOnce('cal',drawCal);
 }
 function calUp(e){
-  if(calPan){if(calPan.moved)calSwallow=true;calPan=null;return}
+  if(calPan&&e.pointerType!=='pen'){if(calPan.moved)calSwallow=true;calPan=null;return}if(e.pointerType==='pen')calPan=null;
   if(calStroke){if(calStroke.p.length===3)calStroke.p.push(calStroke.p[0]+2,calStroke.p[1],calStroke.p[2]);calDoc.ink=[...calDoc.ink,calStroke];calStroke=null;calSwallow=true;markCal();drawCal()}
   else if(calErase){calErase=false;calSwallow=true;markCal()}
   if(calPending){calPending=false;setTimeout(render)}
@@ -1489,6 +1491,7 @@ function mountBookInk(){
   cv.onpointerdown=e=>{
     if(e.pointerType==='pen'&&fingerDraw){fingerDraw=false;try{localStorage.setItem('cutePlanner.pen','1')}catch(_){}$('#bkTools').innerHTML=bkToolsHTML()}
     if(e.pointerType==='touch'&&!fingerDraw){bkPan=e.clientY;return}
+    if(e.pointerType==='pen')bkPan=null;
     e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch(_){}
     bkUndo.push(bkPages[bkPage]);if(bkUndo.length>40)bkUndo.shift();
     const p=pt(e,cv,1400);if(bkTool==='eraser'){bkErase=true;bkEraseAt(p);return}
@@ -1499,7 +1502,7 @@ function mountBookInk(){
     const evs=e.getCoalescedEvents?e.getCoalescedEvents():[e];
     for(const ev of (evs.length?evs:[e])){const p=pt(ev,cv,1400);if(bkErase){bkEraseAt(p);continue}const a=bkStroke.p,L=a.length;if(Math.hypot(p[0]-a[L-3],p[1]-a[L-2])<2)continue;a.push(...p);if(bkStroke.t==='p')segLive(cv.getContext('2d'),bkStroke,a.length/3-1)}
     if(bkStroke&&bkStroke.t==='h')rafOnce('bk',bkDraw)};
-  cv.onpointerup=cv.onpointercancel=()=>{if(bkPan!==null){bkPan=null;return}
+  cv.onpointerup=cv.onpointercancel=e=>{if(e.pointerType!=='pen'&&bkPan!==null){bkPan=null;return}if(e.pointerType==='pen')bkPan=null;
     if(bkStroke){if(bkStroke.p.length===3)bkStroke.p.push(bkStroke.p[0]+1,bkStroke.p[1],bkStroke.p[2]);bkPages[bkPage]=[...bkPages[bkPage],bkStroke];bkStroke=null;bkDraw();bkStore()}
     else if(bkErase){bkErase=false;bkStore()}};
 }
