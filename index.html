@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=10;
+<script>/*LP_BOOT*/window.LP_VERSION=11;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -543,6 +543,7 @@ body{touch-action:manipulation}
 </div></div>
 <div class="ov" id="themeOv" hidden style="z-index:12"><div class="card pick setbox">
   <h2>Settings</h2>
+  <p class="muted" id="verLine" style="margin:-6px 0 8px;font-size:13px"></p>
   <section><h3>Colour theme</h3><div class="tgrid" id="tgrid"></div></section>
   <section id="iconSec" hidden><h3>App icon</h3><p class="muted" style="margin:0 0 8px;font-size:13px">Choose the icon on your Home Screen and Dock.</p><div class="igrid" id="igrid"></div></section>
   <section><h3>Look</h3>
@@ -1363,7 +1364,7 @@ $('#tgrid').onclick=e=>{const b=e.target.closest('[data-pal]');if(!b)return;cons
 function applySettings(){
   const p=items.get('pref-settings');if(p&&p.s){SET={...SDEF,...p.s};try{localStorage.setItem('cutePlanner.set',JSON.stringify(SET))}catch(e){}}
   const r=document.documentElement;if(SET.mode==='light'||SET.mode==='dark')r.dataset.mode=SET.mode;else delete r.dataset.mode;
-  r.classList.toggle('nohead',!SET.headerPics);r.classList.toggle('nobub',SET.bubbles===false);r.classList.toggle('still',SET.motion3d===false);if(SET.style==='minimal'||(SET.style==='clear'&&!SET.hz)){SET.style='haze'}SET.hz=1;if(SET.style==='ink')SET.style='haze';r.classList.toggle('haze',SET.style==='haze');r.classList.toggle('minimal',SET.style!=='pixel');r.classList.toggle('sketch',SET.style==='sketch');r.classList.toggle('clear',SET.style!=='pixel'&&SET.style!=='sketch');
+  r.classList.toggle('nohead',!SET.headerPics);r.classList.toggle('nobub',SET.bubbles===false);if(!SET.calm1&&matchMedia('(hover:none)').matches){SET.motion3d=false;SET.calm1=1;try{saveSet()}catch(e){}}r.classList.toggle('still',SET.motion3d===false);if(SET.style==='minimal'||(SET.style==='clear'&&!SET.hz)){SET.style='haze'}SET.hz=1;if(SET.style==='ink')SET.style='haze';r.classList.toggle('haze',SET.style==='haze');r.classList.toggle('minimal',SET.style!=='pixel');r.classList.toggle('sketch',SET.style==='sketch');r.classList.toggle('clear',SET.style!=='pixel'&&SET.style!=='sketch');
   HH0=Math.max(0,Math.min(12,+SET.dayStart||7));HH1=Math.max(HH0+6,Math.min(24,+SET.dayEnd||23));
 }
 function saveSet(patch){SET={...SET,...patch};try{localStorage.setItem('cutePlanner.set',JSON.stringify(SET))}catch(e){}put({id:'pref-settings',kind:'pref',s:SET,created:Date.now()});fillSettings()}
@@ -1746,7 +1747,7 @@ $('#view').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if
   const upd=()=>root.classList.toggle('still',!vis||document.hidden||root.classList.contains('scrolling')||SET.motion3d===false);
   if(sc&&'IntersectionObserver' in window){new IntersectionObserver(es=>{vis=es[0].isIntersecting;upd()},{threshold:0}).observe(sc)}
   document.addEventListener('visibilitychange',upd);
-  window.addEventListener('scroll',()=>{if(!root.classList.contains('scrolling')){root.classList.add('scrolling');upd()}clearTimeout(scrollT);scrollT=setTimeout(()=>{root.classList.remove('scrolling');upd()},180)},{passive:true});
+  if(!matchMedia('(hover:none)').matches)window.addEventListener('scroll',()=>{if(!root.classList.contains('scrolling')){root.classList.add('scrolling');upd()}clearTimeout(scrollT);scrollT=setTimeout(()=>{root.classList.remove('scrolling');upd()},180)},{passive:true});
   upd();
 })();
 
@@ -1764,9 +1765,10 @@ $('#view').addEventListener('click',e=>{const b=e.target.closest('[data-go]');if
   const own=e=>{const t=e.target;if(!t||t.tagName!=='CANVAS'||!e.cancelable)return;
     if(t.classList.contains('calink')){e.preventDefault();return}
     const ts=[...(e.touches||[]),...(e.changedTouches||[])];
-    if(fingerDraw||ts.some(x=>x.touchType==='stylus')||Date.now()-penT<2500)e.preventDefault()};
-  addEventListener('touchstart',own,{capture:true,passive:false});addEventListener('touchmove',own,{capture:true,passive:false});
-  addEventListener('touchend',own,{capture:true,passive:false});
+    if(fingerDraw||ts.some(x=>x.touchType==='stylus')||Date.now()-penT<2500||(window.__penBusy&&window.__penBusy()))e.preventDefault()};
+  const guard=c=>{if(c._tg)return;c._tg=1;c.addEventListener('touchstart',own,{passive:false});c.addEventListener('touchmove',own,{passive:false});c.addEventListener('touchend',own,{passive:false})};
+  document.querySelectorAll('canvas').forEach(guard);new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){if(n.nodeType!==1)continue;if(n.tagName==='CANVAS')guard(n);else if(n.firstElementChild&&n.querySelectorAll)n.querySelectorAll('canvas').forEach(guard)}}).observe(document.body,{childList:true,subtree:true});
+  
 })();
 
 
@@ -1795,13 +1797,12 @@ if(typeof LN!=='undefined'&&LN&&LN.setIcon){$('#iconSec').hidden=false;renderIco
   const penUp=e=>{if(e.pointerType==='pen'){penDown=false;penAt=Date.now()}else if(e.pointerType==='touch'&&penBusy())e.stopImmediatePropagation()};
   addEventListener('pointerup',penUp,true);addEventListener('pointercancel',penUp,true);
   /* stop a resting hand from scrolling, zooming or pressing buttons while the Pencil is in use */
-  addEventListener('touchstart',e=>{if(penBusy()&&e.touches&&[...e.touches].every(t=>t.touchType!=='stylus')){e.preventDefault();blockClickUntil=Date.now()+QUIET}},opts);
-  addEventListener('touchmove',e=>{if(penBusy()&&e.touches&&[...e.touches].every(t=>t.touchType!=='stylus'))e.preventDefault()},opts);
+  window.__penBusy=penBusy;addEventListener('touchstart',e=>{if(penBusy()&&e.touches&&[...e.touches].every(t=>t.touchType!=='stylus'))blockClickUntil=Date.now()+QUIET},{capture:true,passive:true});
   addEventListener('click',e=>{if(Date.now()<blockClickUntil&&!(e.pointerType==='pen'||e.pointerType==='mouse')){e.stopImmediatePropagation();e.preventDefault()}},true);
 })();
 
 
-(function(){const r=document.documentElement;const on=e=>{if(e.target&&(e.target.tagName==='CANVAS'||(e.target.closest&&e.target.closest('.calhost,[data-calhost]')))&&e.pointerType!=='mouse')r.classList.add('drawing')};
+(function(){if(matchMedia('(hover:none)').matches)return;const r=document.documentElement;const on=e=>{if(e.target&&(e.target.tagName==='CANVAS'||(e.target.closest&&e.target.closest('.calhost,[data-calhost]')))&&e.pointerType!=='mouse')r.classList.add('drawing')};
   const off=()=>{clearTimeout(r._dT);r._dT=setTimeout(()=>r.classList.remove('drawing'),1200)};
   addEventListener('pointerdown',on,true);addEventListener('pointerup',off,true);addEventListener('pointercancel',off,true)})();
 
@@ -1946,6 +1947,9 @@ addEventListener('error',e=>{const im=e.target;if(!im||im.tagName!=='IMG'||im.cl
   if(st===0&&m&&location.protocol!=='https:'){im.src='https://r840475108-afrc.github.io/lacusc---planner-journal-booknotes/'+src;return}
   const ORIG=['05','07','08','09','10','12','13','18','19'];let h=0;for(const ch of src)h=(h*31+ch.charCodeAt(0))|0;
   im.src=`img/${im.closest('.chip,.stk,.dstk,.mini')?'t':'p'}${ORIG[Math.abs(h)%ORIG.length]}.jpg`},true);
+
+
+try{const v=$('#verLine');if(v)v.textContent='lacusc · version '+(window.LP_VERSION||'web')+(window.__LP_LIVE?' (updated)':'')}catch(e){}
 
 }
 </script>
@@ -2585,6 +2589,13 @@ html,body{overscroll-behavior:none}
   .card,.hm-tile,.cell,.it,.tick,.btn,.sc,.pol,.bk{transition:none!important}
 }
 img{-webkit-user-drag:none}
+</style>
+<style>
+@media (hover:none){
+  :root.still .ly,:root.still .bubbles,:root.still .bubbles *,:root.still .cloud{animation:none!important}
+  .card,.hm-tile,.it,.cell,.chip,.mini,.day{box-shadow:none!important}
+  .card{will-change:auto}
+}
 </style>
 </body>
 </html>
