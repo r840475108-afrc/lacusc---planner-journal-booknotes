@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=9;
+<script>/*LP_BOOT*/window.LP_VERSION=10;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -930,16 +930,16 @@ function render(){try{if(!window.__lpOk){window.__lpOk=1;localStorage.setItem('l
   $('#tabs').hidden=SECTIONS[sec].length<2;$('#addForm').hidden=sec!=='planner';
   $('#demoNote').hidden=!hasDemo()||sec!=='planner';
   const f=document.activeElement&&document.activeElement.id;
-  pop.hidden=true;popEl=null;
+  if(!popPinned){pop.hidden=true;popEl=null}
   const keepY=window.scrollY,vw=$('#view');vw.style.minHeight=vw.offsetHeight+'px';
-  vw.innerHTML=V[view]();enhanceDates(vw);
+  {const html=V[view]();if(view===vw.dataset.v&&!/type="date"/.test(html)&&!vw.querySelector('[data-dp]'))morphInto(vw,html);else vw.innerHTML=html;vw.dataset.v=view}enhanceDates(vw);
   if(Math.abs(window.scrollY-keepY)>1)window.scrollTo(0,keepY);requestAnimationFrame(()=>{vw.style.minHeight=''});
   if(view==='notes')mountNotes();
   if(view==='books'&&bookSel)mountBookInk();
   if(view==='journal')mountJInk();
   if(typeof updateBadge==='function')updateBadge();
   if(view==='month'||view==='week')mountCalInk();
-  if(f==='q'){const el=$('#q');el.focus();el.setSelectionRange(el.value.length,el.value.length)}
+  if(f==='q'&&$('#q')){const el=$('#q');el.focus();el.setSelectionRange(el.value.length,el.value.length)}
 }
 
 /* events */
@@ -1115,7 +1115,7 @@ $('#padSave').onclick=async()=>{
   catch(err){$('#eAttMsg').textContent='Could not save the note — check your connection and try again.'}
   finally{$('#padSave').disabled=false;$('#padSave').textContent=padMode==='tasks'?'Turn into tasks':'Attach note'}};
 /* ---------- photos: scrapbook, decorations, stickers ---------- */
-const BUILT=['05','07','08','09','10','12','13','18','19'];
+const BUILT=['05','07','08','09','10','12','13','18','19','21','22','23','24','25','26','27'];
 const capOf=ref=>{const c=items.get('cap-'+ref.replace(/[^a-z0-9]/gi,''));return c?c.title:''};
 function allPhotos(){
   const own=[...items.values()].filter(i=>i.kind==='scrap'&&safeUrl(i.url)).sort((a,b)=>(b.created||0)-(a.created||0)).map(i=>({ref:'s:'+i.id,full:safeUrl(i.url),thumb:safeUrl(i.url),cap:i.title||'',own:true}));
@@ -1922,6 +1922,30 @@ $('#eHwDrop').onclick=()=>{const it={...items.get(editing)};if(!it.id)return;del
 
 
 $('#view').addEventListener('click',e=>{const b=e.target.closest('[data-potdoff]');if(!b)return;const it=items.get(b.dataset.potdoff);if(!it)return;const x={...it};delete x.potd;put(x)});
+
+
+/* gentle re-render: patch only what changed */
+function morphInto(root,html){const t=document.createElement('template');t.innerHTML=html;morphKids(root,t.content);if(window.__mc){const u=document.createElement('template');u.innerHTML=html;const A=[...root.childNodes],B=[...u.content.childNodes];window.__mcR=(window.__mcR||[]);window.__mcR.push(A.length===B.length&&A.every((x,i)=>x.isEqualNode(B[i])))}}
+function morphKids(a,b){
+  const A=[...a.childNodes],B=[...b.childNodes];
+  for(let i=0;i<B.length;i++){const o=A[i],n=B[i];
+    if(!o){a.appendChild(n);continue}
+    if(o.nodeType!==n.nodeType||o.nodeName!==n.nodeName||o.nodeName==='CANVAS'||(o.nodeType===1&&o.id!==n.id)){a.replaceChild(n,o);continue}
+    if(o.nodeType===3||o.nodeType===8){if(o.nodeValue!==n.nodeValue)o.nodeValue=n.nodeValue;continue}
+    for(const at of [...o.attributes])if(!n.hasAttribute(at.name))o.removeAttribute(at.name);
+    for(const at of [...n.attributes])if(o.getAttribute(at.name)!==at.value)o.setAttribute(at.name,at.value);
+    if(o.nodeName==='INPUT'||o.nodeName==='TEXTAREA'||o.nodeName==='SELECT'){if(o!==document.activeElement){if(o.nodeName==='TEXTAREA')o.value=n.textContent;else if(o.nodeName==='INPUT'){if(o.type==='checkbox'||o.type==='radio')o.checked=n.checked;else o.value=n.value}}if(o.nodeName==='TEXTAREA'){continue}}
+    morphKids(o,n);
+    if(o.nodeName==='SELECT'&&o!==document.activeElement){const sv=[...n.querySelectorAll('option')].find(x=>x.hasAttribute('selected'));o.value=sv?sv.value:(o.options[0]&&o.options[0].value)}
+  }
+  for(let i=A.length-1;i>=B.length;i--)if(A[i].parentNode===a)a.removeChild(A[i]);
+}
+/* a picture that can't load shows one of the app's own pictures instead */
+addEventListener('error',e=>{const im=e.target;if(!im||im.tagName!=='IMG'||im.classList.contains('hwt'))return;const st=+(im.dataset.fb||0);if(st>=2)return;im.dataset.fb=st+1;
+  const src=im.getAttribute('src')||'',m=src.match(/^img\/[\w.-]+$/);
+  if(st===0&&m&&location.protocol!=='https:'){im.src='https://r840475108-afrc.github.io/lacusc---planner-journal-booknotes/'+src;return}
+  const ORIG=['05','07','08','09','10','12','13','18','19'];let h=0;for(const ch of src)h=(h*31+ch.charCodeAt(0))|0;
+  im.src=`img/${im.closest('.chip,.stk,.dstk,.mini')?'t':'p'}${ORIG[Math.abs(h)%ORIG.length]}.jpg`},true);
 
 }
 </script>
