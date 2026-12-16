@@ -1,0 +1,15 @@
+{
+  "name": "lacusc",
+  "private": true,
+  "description": "lacusc planner — automated tests",
+  "scripts": {
+    "test": "playwright test",
+    "test:chrome": "playwright test --project=chrome",
+    "test:safari": "playwright test --project=ipad-safari --project=iphone-safari",
+    "report": "playwright show-report",
+    "bench": "python3 bench/bench.py"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}

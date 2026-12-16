@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=12;
+<script>/*LP_BOOT*/window.LP_VERSION=13;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -1004,7 +1004,10 @@ function showPop(el,d){
   pop.innerHTML=`<h3>${fmt(d,{weekday:'long',day:'numeric',month:'long'})}</h3>`+(its.length?`<ul>${its.map(i=>{const[ln,c]=LISTS[i.list]||LISTS.personal;return `<li class="${i.done?'done':''}" style="--c:${c}"><span class="pt">${i.time?esc(i.time)+(i.end?'–'+esc(i.end):''):(i.kind==='task'?'To do':'All day')}</span><div class="pbody">${i.kind==='task'?`<button class="ptick" data-ptick="${i.id}" aria-label="${i.done?'Mark not done':'Mark done'}: ${esc(i.title)}">${i.done?check:''}</button>`:''}<button class="popen" data-pedit="${i.id}"><b>${ttl(i)}</b><span class="tag"><span class="dot" style="background:${c}"></span>${ln} · ${i.kind==='event'?'Event':'Task'}${i.kind==='task'&&!i.done&&d<today()?' · <span class="late">Overdue</span>':''}</span>${i.note?`<p>${esc(i.note)}</p>`:''}${attThumbs(i)}</button></div></li>`}).join('')}</ul><div class="sum">${its.length} item${its.length>1?'s':''}${open?` · ${open} task${open>1?'s':''} still to do`:' · all tasks done'}</div>`:'<p class="muted">Nothing planned — a free day!</p>')+`<button class="btn ghost padd" data-padd="${d}">Add to this day</button>`;
   if(popPinned)popInkMount(d);
   pop.hidden=false;pop.scrollTop=0;
-  const r=el.getBoundingClientRect(),pw=pop.offsetWidth,ph=pop.offsetHeight,W=innerWidth,H=innerHeight;
+  /* never cover the bottom section bar (on phones it sits at the bottom of the screen) */
+  const sb=document.querySelector('#secs'),sr=sb&&getComputedStyle(sb).position==='fixed'?sb.getBoundingClientRect():null,bottom=sr&&sr.top>innerHeight/2?sr.top:innerHeight;
+  pop.style.maxHeight=Math.max(160,bottom-16)+'px';
+  const r=el.getBoundingClientRect(),pw=pop.offsetWidth,ph=pop.offsetHeight,W=innerWidth,H=bottom;
   let x=r.right+6;if(x+pw>W-8)x=r.left-pw-6;if(x<8)x=Math.max(8,Math.min(W-pw-8,r.left));
   let y=r.top;if(x>=r.left&&x<r.right){y=r.bottom+6;if(y+ph>H-8)y=r.top-ph-6}
   y=Math.max(8,Math.min(y,H-ph-8));
@@ -1016,7 +1019,7 @@ $('#view').addEventListener('pointerover',e=>{if(e.pointerType!=='mouse'||calWri
 $('#view').addEventListener('pointerout',e=>{if(popEl&&!popEl.contains(e.relatedTarget)&&!pop.contains(e.relatedTarget))laterHide()});
 pop.addEventListener('pointerenter',()=>{overPop=true;clearTimeout(popT)});
 pop.addEventListener('pointerleave',e=>{overPop=false;if(!(popEl&&popEl.contains(e.relatedTarget)))laterHide()});
-$('#view').addEventListener('focusin',e=>{const c=e.target.closest('[data-sel]');if(c&&!big()){popEl=c;showPop(c,c.dataset.sel)}});
+$('#view').addEventListener('focusin',e=>{const c=e.target.closest('[data-sel]');let kb=true;try{kb=e.target.matches(':focus-visible')}catch(_){}if(c&&kb&&!big()){popEl=c;showPop(c,c.dataset.sel)}});
 $('#view').addEventListener('focusout',e=>{if(!pop.contains(e.relatedTarget)&&!overPop)laterHide()});
 pop.addEventListener('focusout',e=>{if(!pop.contains(e.relatedTarget)&&!(popEl&&popEl.contains(e.relatedTarget))&&!overPop)laterHide()});
 pop.addEventListener('click',e=>{
@@ -1966,6 +1969,11 @@ try{const v=$('#verLine');if(v)v.textContent='lacusc · version '+(window.LP_VER
 
 
 $('#view').addEventListener('click',e=>{const b=e.target.closest('[data-more]');if(!b)return;const k=b.dataset.more;listLim[k]=(listLim[k]||60)+60;render()});
+
+
+/* test hook: only when automated tests ask for it (window.__LP_TEST__ set before load); invisible to everyone else */
+if(window.__LP_TEST__)window.__lpTest={parseLine,inkRows,inkCrop,fmt,onDay,whenLabel,addDays,today,esc,morphInto,put,render,ttl,parse,uid,addHandwritten,items,
+  get view(){return view},set view(v){view=v},get SET(){return SET},saveNow:()=>saveNow()};
 
 }
 </script>
