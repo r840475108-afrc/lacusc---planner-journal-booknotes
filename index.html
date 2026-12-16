@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=11;
+<script>/*LP_BOOT*/window.LP_VERSION=12;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -612,7 +612,7 @@ const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
 const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return iso(d)};
 const today=()=>iso(new Date());
 const weekStart=s=>{const d=parse(s);d.setDate(d.getDate()-(SET.weekStart==='sun'?d.getDay():(d.getDay()+6)%7));return iso(d)};
-const fmt=(s,o)=>parse(s).toLocaleDateString(undefined,o);
+const _fmtC=new Map();const fmt=(s,o)=>{const k=o?JSON.stringify(o):'';let f=_fmtC.get(k);if(!f){f=new Intl.DateTimeFormat(undefined,o);_fmtC.set(k,f)}return f.format(parse(s))};
 /* ---------- pink pixel date picker (replaces the system calendar) ---------- */
 const VD=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
 const calIco='<svg class="px" viewBox="0 0 9 9" aria-hidden="true"><path d="M1 1h7v7H1z" fill="var(--paper)"/><path d="M0 1h9v1H0zM0 2h1v7H0zM8 2h1v7H8zM1 8h7v1H1zM2 0h1v2H2zM6 0h1v2H6zM1 2h7v2H1z" fill="var(--ink)"/><path d="M2 5h1v1H2zM4 5h1v1H4zM6 5h1v1H6zM2 7h1v1H2zM4 7h1v1H4z" fill="var(--pink)"/></svg>';
@@ -670,13 +670,21 @@ function clearDemo(){for(const [k,i] of items)if(i.demo)items.delete(k)}
 const IDB={db:null,
   open(){return new Promise((res,rej)=>{const r=indexedDB.open('littleplanner',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>{this.db=r.result;res(this.db)};r.onerror=()=>rej(r.error)})},
   get(k){return new Promise((res,rej)=>{const t=this.db.transaction('kv').objectStore('kv').get(k);t.onsuccess=()=>res(t.result);t.onerror=()=>rej(t.error)})},
-  set(k,v){return new Promise((res,rej)=>{const tx=this.db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})}};
+  set(k,v){return new Promise((res,rej)=>{const tx=this.db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=()=>res();tx.onerror=()=>rej(tx.error)})},
+  v2:false,saved:new Map(),
+  all(){return new Promise((res,rej)=>{const out=[],st=this.db.transaction('kv').objectStore('kv'),rq=st.openCursor(IDBKeyRange.bound('i:','i:\uffff'));rq.onsuccess=()=>{const c=rq.result;if(c){out.push(c.value);c.continue()}else res(out)};rq.onerror=()=>rej(rq.error)})},
+  migrate(arr){return new Promise((res,rej)=>{const tx=this.db.transaction('kv','readwrite'),st=tx.objectStore('kv');for(const it of arr)if(it&&it.id&&!it.demo){st.put(it,'i:'+it.id);this.saved.set(it.id,it)}st.put(2,'fmt');st.delete('items');tx.oncomplete=()=>{this.v2=true;res()};tx.onerror=()=>rej(tx.error)})},
+  saveChanged(){const tx=this.db.transaction('kv','readwrite'),st=tx.objectStore('kv');let n=0;
+    for(const [id,it] of items){if(it.demo)continue;if(this.saved.get(id)!==it||dirtyIds.has(id)){st.put(it,'i:'+id);this.saved.set(id,it);n++}}
+    for(const id of [...this.saved.keys()])if(!items.has(id)){st.delete('i:'+id);this.saved.delete(id);n++}
+    dirtyIds.clear();return new Promise((res,rej)=>{tx.oncomplete=()=>res(n);tx.onerror=()=>rej(tx.error)})}};
+const dirtyIds=new Set();
 let saveT=0;
-function saveNow(){clearTimeout(saveT);const arr=[...items.values()].filter(i=>!i.demo);if(IDB.db){IDB.set('items',arr).catch(()=>setSync('Couldn’t save — storage may be full'))}else{try{localStorage.setItem(KEY,JSON.stringify(arr))}catch(e){setSync('Couldn’t save — storage may be full')}}}
+function saveNow(){clearTimeout(saveT);if(IDB.db&&IDB.v2){IDB.saveChanged().catch(()=>setSync('Couldn’t save — storage may be full'));return}const arr=[...items.values()].filter(i=>!i.demo);if(IDB.db){IDB.set('items',arr).catch(()=>setSync('Couldn’t save — storage may be full'))}else{try{localStorage.setItem(KEY,JSON.stringify(arr))}catch(e){setSync('Couldn’t save — storage may be full')}}}
 function saveLocal(){clearTimeout(saveT);saveT=setTimeout(saveNow,250)}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)saveNow()});window.addEventListener('pagehide',saveNow);
 function persist(it){
-  if(it.demo)return;
+  if(it.demo)return;dirtyIds.add(it.id);
   if(mode==='db'&&col){return col.doc(it.id).set({...it}).catch(()=>setSync('Could not save — check your connection'))}
   saveLocal();
 }
@@ -707,12 +715,13 @@ function row(it,opt={}){
   return `<li class="it ${it.done?'done':''}"><button class="tick" data-tick="${it.id}" aria-label="${it.done?'Mark not done':'Mark done'}: ${esc(it.title)}">${check}</button>
   <button class="body" data-edit="${it.id}"><span class="ttl">${ttl(it)}</span><span class="meta">${it.time?`<span class="tag">${esc(it.time)}</span>`:''}${opt.date!==false||late?`<span class="tag ${late?'late':''}">${late?'Overdue · ':''}${whenLabel(it)}</span>`:''}<span class="tag"><span class="dot" style="background:${c}"></span>${ln}</span>${it.note?'<span class="tag">has notes</span>':''}${(it.att||[]).length?`<span class="tag">${clip} ${it.att.length} attached</span>`:''}</span></button></li>`;
 }
+const listLim={};
 const list=(arr,opt)=>arr.length?`<ul class="items">${arr.map(i=>row(i,opt)).join('')}</ul>`:'';
 const tasks=()=>[...items.values()].filter(i=>i.kind==='task');
 const events=()=>[...items.values()].filter(i=>i.kind==='event');
 const habits=()=>[...items.values()].filter(i=>i.kind==='habit').sort((a,b)=>(a.created||0)-(b.created||0));
 const byTime=(a,b)=>(a.time||'99').localeCompare(b.time||'99')||(a.created||0)-(b.created||0);
-const onDay=d=>[...items.values()].filter(i=>(i.kind==='task'||i.kind==='event')&&i.date===d).sort(byTime);
+let _dayIx=null;const onDay=d=>{if(!_dayIx){_dayIx=new Map();for(const i of items.values())if((i.kind==='task'||i.kind==='event')&&i.date){let a=_dayIx.get(i.date);if(!a)_dayIx.set(i.date,a=[]);a.push(i)}for(const a of _dayIx.values())a.sort(byTime)}return (_dayIx.get(d)||[]).slice()};
 
 function habitRow(h,days){
   return `<div class="habit"><button class="body" data-edit="${h.id}"><span class="ttl">${esc(h.title)}</span><span class="tag">${streak(h)} day streak</span></button>${days.map(d=>`<button class="hb ${h.checks&&h.checks[d]?'on':''}" data-hab="${h.id}" data-d="${d}" aria-label="${esc(h.title)} on ${fmt(d,{weekday:'long'})}" aria-pressed="${!!(h.checks&&h.checks[d])}"></button>`).join('')}<button class="x" data-del="${h.id}" aria-label="Delete habit">×</button></div>`;
@@ -753,7 +762,7 @@ lists(){
   const T=tasks().filter(i=>(showDone||!i.done)&&(!q||(i.title+' '+i.note).toLowerCase().includes(q)));
   const sortT=(a,b)=>(a.done-b.done)||((a.date||'9999').localeCompare(b.date||'9999'))||byTime(a,b);
   return `<div class="nav"><input class="search" id="q" type="search" placeholder="Search tasks…" value="${esc(q)}" aria-label="Search tasks"><label class="tag" style="font-size:15px"><input type="checkbox" id="sd" ${showDone?'checked':''} style="width:20px;height:20px"> Show done</label></div>
-  <div class="lists">${Object.entries(LISTS).map(([k,[n,c]])=>{const a=T.filter(i=>i.list===k).sort(sortT);return `<section class="card"><h2><span class="dot" style="background:${c};width:14px;height:14px"></span>${n}<span class="muted" style="margin-left:auto">${a.filter(i=>!i.done).length} left</span></h2>${list(a)||'<p class="empty">All clear.</p>'}</section>`}).join('')}</div>`;
+  <div class="lists">${Object.entries(LISTS).map(([k,[n,c]])=>{const a=T.filter(i=>i.list===k).sort(sortT),lim=listLim[k]||60,shown=a.slice(0,lim);return `<section class="card"><h2><span class="dot" style="background:${c};width:14px;height:14px"></span>${n}<span class="muted" style="margin-left:auto">${a.filter(i=>!i.done).length} left</span></h2>${list(shown)||'<p class="empty">All clear.</p>'}${a.length>lim?`<button class="btn ghost more" data-more="${k}">Show ${Math.min(60,a.length-lim)} more of ${a.length-lim}</button>`:''}</section>`}).join('')}</div>`;
 },
 habits(){
   const t=today(),days=[...Array(7)].map((_,k)=>addDays(t,k-6));
@@ -918,6 +927,7 @@ function applyScene(){
 }
 function render(){try{if(!window.__lpOk){window.__lpOk=1;localStorage.setItem('lp.boot','ok')}}catch(e){}
   if(calStroke){calPending=true;return}
+  _dayIx=null;
   applySettings();applyPal();applyScene();
   const t=today(),h=new Date().getHours();
   $('#greet').textContent=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
@@ -932,14 +942,14 @@ function render(){try{if(!window.__lpOk){window.__lpOk=1;localStorage.setItem('l
   $('#demoNote').hidden=!hasDemo()||sec!=='planner';
   const f=document.activeElement&&document.activeElement.id;
   if(!popPinned){pop.hidden=true;popEl=null}
-  const keepY=window.scrollY,vw=$('#view');vw.style.minHeight=vw.offsetHeight+'px';
-  {const html=V[view]();if(view===vw.dataset.v&&!/type="date"/.test(html)&&!vw.querySelector('[data-dp]'))morphInto(vw,html);else vw.innerHTML=html;vw.dataset.v=view}enhanceDates(vw);
-  if(Math.abs(window.scrollY-keepY)>1)window.scrollTo(0,keepY);requestAnimationFrame(()=>{vw.style.minHeight=''});
+  const vw=$('#view'),gentle=view===vw.dataset.v&&!vw.querySelector('[data-dp]');const keepY=gentle?0:window.scrollY;
+  {const html=V[view]();if(gentle&&!/type="date"/.test(html)){if(html!==vw._html)morphInto(vw,html)}else{vw.innerHTML=html;vw._cal=null}vw._html=html;vw.dataset.v=view}enhanceDates(vw);
   if(view==='notes')mountNotes();
   if(view==='books'&&bookSel)mountBookInk();
   if(view==='journal')mountJInk();
   if(typeof updateBadge==='function')updateBadge();
   if(view==='month'||view==='week')mountCalInk();
+  if(!gentle&&keepY&&Math.abs(window.scrollY-keepY)>1)window.scrollTo(0,keepY);
   if(f==='q'&&$('#q')){const el=$('#q');el.focus();el.setSelectionRange(el.value.length,el.value.length)}
 }
 
@@ -1241,13 +1251,16 @@ function calToolsHTML(){const t=(k,l)=>`<button class="tl" data-ct="${k}" aria-p
   return t('pen','Pen')+t('hl','Highlighter')+t('eraser','Eraser')+'<span class="sep"></span>'+(calTool==='hl'?HLS:INKS).map(c=>`<button class="sw" data-cc="${c}" style="background:${c}" aria-label="Colour ${c}" aria-pressed="${(calTool==='hl'?calH:calC)===c}"></button>`).join('')+'<span class="sep"></span><button class="tl" data-cu="1">Undo</button><button class="tl" data-cx="1">Clear page</button>'+`<button class="tl" data-cf="1" aria-pressed="${fingerDraw}">Finger draws</button>`}
 function setCalWrite(on){calWrite=on;const tb=$('#calTools');if(tb){tb.hidden=!on;tb.innerHTML=calToolsHTML()}document.querySelectorAll('[data-calw]').forEach(b=>{b.outerHTML=calBtn()});if(calHost){calHost.classList.toggle('writing',on);calHost.style.touchAction=(on||penSeen)?'none':''}if(on)hidePop();if(!on)flushCal()}
 function mountCalInk(){
+  {const h=view==='month'?$('#view .month'):$('#view .tg');const ex=h&&h._calCv;
+   if(h&&h===calHost&&ex&&ex.isConnected&&calDoc&&calDoc.id===calKey()){h.classList.add('inkhost');h.classList.toggle('writing',calWrite);h.style.touchAction=(calWrite||penSeen)?'none':'';return}}
   if(calRO){calRO.disconnect();calRO=null}
+  if(calHost&&calHost._calCv){calHost.removeEventListener('pointerdown',calDown,true);calHost.removeEventListener('pointermove',calMove,true);calHost.removeEventListener('pointerup',calUp,true);calHost.removeEventListener('pointercancel',calUp,true);calHost._calCv.remove();calHost._calCv=null}
   calHost=view==='month'?$('#view .month'):$('#view .tg');if(!calHost||getComputedStyle(calHost).display==='none'){calHost=null;return}
   const key=calKey(),prevKey=calDoc&&calDoc.id;if(prevKey!==key)flushCal();if(!calDoc||prevKey!==key||!calDirty){const d=items.get(key);calDoc=d?{...d,ink:(d.ink||[]).slice()}:{id:key,kind:'calink',ink:[],created:Date.now()}}if(prevKey!==key)calUndo=[];
   calHost.classList.add('inkhost');calHost.classList.toggle('writing',calWrite);calHost.style.touchAction=(calWrite||penSeen)?'none':'';
-  const cv=document.createElement('canvas');cv.className='calink';calHost.appendChild(cv);
-  const size=()=>{const d=inkDPR(calHost.clientWidth);cv.width=Math.round(calHost.clientWidth*d);cv.height=Math.round(calHost.clientHeight*d);drawCal()};
-  calRO=new ResizeObserver(size);calRO.observe(calHost);size();
+  const cv=document.createElement('canvas');cv.className='calink';cv._keep=true;calHost._calCv=cv;calHost.appendChild(cv);
+  const size=()=>{const W=calHost.clientWidth,H=calHost.clientHeight,d=inkDPR(W),w=Math.round(W*d),h=Math.round(H*d);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}drawCal()};
+  calRO=new ResizeObserver(size);calRO.observe(calHost);
   calHost.addEventListener('pointerdown',calDown,true);calHost.addEventListener('pointermove',calMove,true);
   calHost.addEventListener('pointerup',calUp,true);calHost.addEventListener('pointercancel',calUp,true);
   calHost.addEventListener('click',e=>{if(calSwallow){e.stopPropagation();e.preventDefault();calSwallow=false}},true);
@@ -1564,7 +1577,7 @@ try{if(localStorage.getItem('cutePlanner.big')==='1')document.documentElement.cl
 const hv=(location.hash||'').slice(1);if(V[hv]&&(UNLOCKED||secOf(hv)==='planner'))view=hv;
 (async()=>{
   let arr=null;
-  try{await IDB.open();arr=await IDB.get('items')}catch(e){}
+  try{await IDB.open();if(await IDB.get('fmt')===2){arr=await IDB.all();IDB.v2=true;arr.forEach(i=>IDB.saved.set(i.id,i))}else{arr=await IDB.get('items');if(Array.isArray(arr))IDB.migrate(arr).catch(()=>{})}}catch(e){}
   if(!Array.isArray(arr)){try{arr=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){arr=[]}if(arr.length&&IDB.db)IDB.set('items',arr).catch(()=>{})}
   arr.forEach(i=>items.set(i.id,i));
   if(NATIVE){knownIds=new Set();arr.forEach(i=>{if(!i.demo){knownIds.add(i.id);lastHash.set(i.id,itemSig(i))}})}
@@ -1926,9 +1939,9 @@ $('#view').addEventListener('click',e=>{const b=e.target.closest('[data-potdoff]
 
 
 /* gentle re-render: patch only what changed */
-function morphInto(root,html){const t=document.createElement('template');t.innerHTML=html;morphKids(root,t.content);if(window.__mc){const u=document.createElement('template');u.innerHTML=html;const A=[...root.childNodes],B=[...u.content.childNodes];window.__mcR=(window.__mcR||[]);window.__mcR.push(A.length===B.length&&A.every((x,i)=>x.isEqualNode(B[i])))}}
+function morphInto(root,html){const t=document.createElement('template');t.innerHTML=html;morphKids(root,t.content);if(window.__mc){const u=document.createElement('template');u.innerHTML=html;const rc=root.cloneNode(true);rc.querySelectorAll('canvas.calink').forEach(x=>x.remove());const A=[...rc.childNodes],B=[...u.content.childNodes];window.__mcR=(window.__mcR||[]);window.__mcR.push(A.length===B.length&&A.every((x,i)=>x.isEqualNode(B[i])))}}
 function morphKids(a,b){
-  const A=[...a.childNodes],B=[...b.childNodes];
+  const A=[...a.childNodes].filter(x=>!x._keep),B=[...b.childNodes];
   for(let i=0;i<B.length;i++){const o=A[i],n=B[i];
     if(!o){a.appendChild(n);continue}
     if(o.nodeType!==n.nodeType||o.nodeName!==n.nodeName||o.nodeName==='CANVAS'||(o.nodeType===1&&o.id!==n.id)){a.replaceChild(n,o);continue}
@@ -1950,6 +1963,9 @@ addEventListener('error',e=>{const im=e.target;if(!im||im.tagName!=='IMG'||im.cl
 
 
 try{const v=$('#verLine');if(v)v.textContent='lacusc · version '+(window.LP_VERSION||'web')+(window.__LP_LIVE?' (updated)':'')}catch(e){}
+
+
+$('#view').addEventListener('click',e=>{const b=e.target.closest('[data-more]');if(!b)return;const k=b.dataset.more;listLim[k]=(listLim[k]||60)+60;render()});
 
 }
 </script>
@@ -2597,5 +2613,6 @@ img{-webkit-user-drag:none}
   .card{will-change:auto}
 }
 </style>
+<style>.btn.more{margin-top:8px;width:100%}</style>
 </body>
 </html>

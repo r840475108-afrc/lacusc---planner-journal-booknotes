@@ -1,0 +1,17 @@
+import sys
+exec(open(__import__('os').path.join(__import__('os').path.dirname(__file__),'bench.py')).read().split("with sync_playwright() as p:")[0])
+with sync_playwright() as p:
+    b=p.chromium.launch();ctx=b.new_context(viewport={'width':1180,'height':820});pg=ctx.new_page();errs=[];pg.on('pageerror',lambda e:errs.append(str(e)))
+    pg.goto('file://'+__import__('os').path.abspath(__import__('os').path.join(__import__('os').path.dirname(__file__),'..','index.html'))+'');pg.wait_for_timeout(600);pg.evaluate(SEED,50);pg.reload();pg.wait_for_timeout(1500)
+    cnt=lambda:pg.evaluate("""new Promise(r=>{const q=indexedDB.open('littleplanner',1);q.onsuccess=()=>{const st=q.result.transaction('kv').objectStore('kv');const k=st.getAllKeys();k.onsuccess=()=>{r([k.result.filter(x=>String(x).startsWith('i:')).length,k.result.includes('items'),k.result.includes('fmt')]);q.result.close()}}})""")
+    print('after load+migrate (records, legacy?, fmt?)',cnt())
+    pg.click('#secs [data-sec=planner]');pg.wait_for_timeout(300)
+    pg.fill('#aTitle','Persist me friday');pg.evaluate("document.querySelector('#addForm').requestSubmit()");pg.wait_for_timeout(200)
+    pg.evaluate("document.querySelector('#tabs [data-v=lists]').click()");pg.wait_for_timeout(300)
+    rec=lambda t:pg.evaluate("""t=>new Promise(r=>{const q=indexedDB.open('littleplanner',1);q.onsuccess=()=>{const g=q.result.transaction('kv').objectStore('kv').get('i:'+t);g.onsuccess=()=>{r(g.result&&g.result.done);q.result.close()}}})""",t)
+    tid=pg.evaluate("document.querySelector('.tick').dataset.tick");before=rec(tid);pg.click('.tick');pg.wait_for_timeout(900);after=rec(tid)
+    print('tick saved', before,'->',after, after!=before)
+    pg.reload();pg.wait_for_timeout(1500);pg.click('#secs [data-sec=planner]');pg.evaluate("document.querySelector('#tabs [data-v=lists]').click()");pg.wait_for_timeout(300)
+    print('added survived reload',pg.evaluate("document.body.innerText.includes('Persist me')"), '| tick after reload', rec(tid)==after)
+    pg.evaluate("document.querySelector('#tabs [data-v=week]').click()");pg.wait_for_timeout(300)
+    print(errs)
