@@ -60,7 +60,7 @@ jobs:
           mkdir _site
           cp -r index.html img fonts manifest.webmanifest _site/
           touch _site/.nojekyll
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: _site
       - id: deployment
