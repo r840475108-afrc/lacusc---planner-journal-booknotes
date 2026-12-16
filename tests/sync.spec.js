@@ -6,7 +6,8 @@ const REPO = 'rita/lacusc-data';
 const TOKEN = 'github_pat_test_0123456789abcdefghij';
 
 /** A tiny stand-in for GitHub's file API: files with versions, conflicts, and "nothing changed" answers. */
-function fakeGitHub({ isPrivate = true } = {}) {
+function fakeGitHub({ isPrivate = true, browser } = {}) {
+  const can304 = !browser || browser.browserType().name() !== 'webkit';  // Playwright's WebKit can't fake a "nothing changed" (304) reply
   const files = new Map(); let n = 0; const log = [];
   const handler = async route => {
     const req = route.request(); const url = new URL(req.url()); const m = req.method();
@@ -18,8 +19,7 @@ function fakeGitHub({ isPrivate = true } = {}) {
     const f = files.get(path); log.push(m + ' ' + path);
     if (m === 'GET' || m === 'HEAD') {
       if (!f) return route.fulfill({ status: 404, headers: cors, body: '{}' });
-      // "nothing changed" — Playwright's WebKit can't fake this reply, so there it answers with the full file instead
-      if (req.headers()['if-none-match'] === `"${f.sha}"`) { try { return await route.fulfill({ status: 304, headers: cors, body: '' }) } catch (e) { /* fall through */ } }
+      if (can304 && req.headers()['if-none-match'] === `"${f.sha}"`) return route.fulfill({ status: 304, headers: cors, body: '' });
       if ((req.headers()['accept'] || '').includes('raw')) return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'text/plain' }, body: f.text });
       const big = f.text.length > 1e6;
       return route.fulfill({ status: 200, headers: { ...cors, ETag: `"${f.sha}"` }, body: m === 'HEAD' ? '' : JSON.stringify({ sha: f.sha, size: f.text.length, encoding: big ? 'none' : 'base64', content: big ? '' : Buffer.from(f.text).toString('base64') }) });
@@ -57,7 +57,7 @@ const sync = page => page.evaluate(() => window.__lpTest.sync());
 const addTask = (page, title, extra = {}) => page.evaluate(([title, extra]) => window.__lpTest.put({ id: window.__lpTest.uid(), kind: 'task', title, date: '2026-12-18', time: '', end: '', list: 'personal', note: '', done: false, checks: {}, created: Date.now(), ...extra }, true), [title, extra]);
 
 test('two devices share entries, edits, deletions and handwriting', async ({ browser }) => {
-  const server = fakeGitHub();
+  const server = fakeGitHub({ browser });
   const ipad = await device(browser, server), iphone = await device(browser, server);
 
   await connect(ipad.page);
@@ -97,7 +97,7 @@ test('two devices share entries, edits, deletions and handwriting', async ({ bro
 });
 
 test('a public repository is refused (the planner must stay private)', async ({ browser }) => {
-  const server = fakeGitHub({ isPrivate: false });
+  const server = fakeGitHub({ isPrivate: false, browser });
   const d = await device(browser, server);
   await connect(d.page);
   await expect(d.page.locator('#ghMsg')).toContainText('public');
@@ -105,7 +105,7 @@ test('a public repository is refused (the planner must stay private)', async ({ 
 });
 
 test('a wrong token is refused and not saved', async ({ browser }) => {
-  const server = fakeGitHub();
+  const server = fakeGitHub({ browser });
   const d = await device(browser, server);
   await connect(d.page, { token: 'github_pat_wrong_000000000000000' });
   await expect(d.page.locator('#ghMsg')).toContainText('didn’t accept');
@@ -113,7 +113,7 @@ test('a wrong token is refused and not saved', async ({ browser }) => {
 });
 
 test('the token is never put in the planner data or backups', async ({ browser }) => {
-  const server = fakeGitHub();
+  const server = fakeGitHub({ browser });
   const d = await device(browser, server);
   await connect(d.page);
   await expect(d.page.locator('#ghStat')).toContainText('Synced', { timeout: 10_000 });
@@ -122,7 +122,7 @@ test('the token is never put in the planner data or backups', async ({ browser }
 });
 
 test('disconnecting stops syncing', async ({ browser }) => {
-  const server = fakeGitHub();
+  const server = fakeGitHub({ browser });
   const d = await device(browser, server);
   await connect(d.page);
   await expect(d.page.locator('#ghStat')).toContainText('Synced', { timeout: 10_000 });
