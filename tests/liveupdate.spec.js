@@ -48,7 +48,7 @@ test('an older or broken download is ignored', async ({ page, context }) => {
 
 test('an update that crashes on start is thrown away automatically', async ({ page, context, errors }) => {
   const crashing = current.replace(`window.LP_VERSION=${version};`, `window.LP_VERSION=${version + 1};`)
-    .replace('<script>\n{\nconst LISTS', '<script>\n{throw new Error("broken update");\nconst LISTS');
+    .replace('\nconst LISTS', '\nthrow new Error("broken update");\nconst LISTS');
   expect(crashing).toContain('broken update');
   await context.route(SITE, serve(crashing));
   await context.addInitScript(NATIVE);

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=13;
+<script>/*LP_BOOT*/window.LP_VERSION=14;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -594,6 +594,8 @@ body{touch-action:manipulation}
 
 <script>
 {
+/* resize handlers run once per frame, after layout, so a canvas resizing itself can't start a resize loop */
+function roSafe(fn){let f=0;return()=>{if(f)return;f=requestAnimationFrame(()=>{f=0;fn()})}}
 const LISTS={personal:['Personal','#ff8fab'],work:['Work','#6cb8f5'],home:['Home','#ffc24b'],errands:['Errands','#5fcf8f'],health:['Health','#b08cff']};
 const KEY='cutePlanner.v1';
 const SECTIONS={home:['home'],planner:['today','week','month','lists','habits','notes'],journal:['journal','scrap'],books:['books']};
@@ -813,7 +815,7 @@ function mountNotes(){
   $('#nTitle').oninput=e=>{cur.title=e.target.value;markDirty();const b=document.querySelector('.pg.on b');if(b)b.textContent=cur.title||'Untitled page'};
   $('#nText').oninput=e=>{cur.text=e.target.value;markDirty()};
   const size=()=>{const dpr=inkDPR(cv.clientWidth);cv.width=Math.round(cv.clientWidth*dpr);cv.height=Math.round(cv.clientWidth*1.4*dpr);drawInk()};
-  noteRO=new ResizeObserver(size);noteRO.observe(cv);size();
+  noteRO=new ResizeObserver(roSafe(size));noteRO.observe(cv);size();
   cv.onpointerdown=down;cv.onpointermove=move;cv.onpointerup=cv.onpointercancel=up;
 }
 function pt(e,cv,H=1400){const r=cv._r||(cv._r=cv.getBoundingClientRect());return[Math.round((e.clientX-r.left)/r.width*1000),Math.round((e.clientY-r.top)/r.height*H),e.pointerType==='pen'?Math.max(1,Math.min(10,Math.round((e.pressure||.5)*10))):5]}
@@ -1096,7 +1098,7 @@ $('#eDraw').onclick=()=>openPad('attach');
 function openPad(mode){padMode=mode;padInk=[];padUndo=[];padTool='pen';$('#padTools').innerHTML=padTools();$('#padOv').hidden=false;
   $('#padOv h2').textContent=mode==='tasks'?'Write your tasks':'Handwritten note';$('#padSave').textContent=mode==='tasks'?'Turn into tasks':'Attach note';
   const cv=$('#pad'),size=()=>{const d=inkDPR(cv.clientWidth);cv.width=Math.round(cv.clientWidth*d);cv.height=Math.round(cv.clientWidth*.7*d);padDraw()};
-  if(padRO)padRO.disconnect();padRO=new ResizeObserver(size);padRO.observe(cv);size()};
+  if(padRO)padRO.disconnect();padRO=new ResizeObserver(roSafe(size));padRO.observe(cv);size()};
 $('#padTools').onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
   if(d.pt)padTool=d.pt;else if(d.pc){padC=d.pc;padTool='pen'}else if(d.pu){if(padUndo.length){padInk=padUndo.pop();padDraw()}}else if(d.px){if(padInk.length){padUndo.push(padInk);padInk=[];padDraw()}}
   else if(d.pf){fingerDraw=!fingerDraw;try{localStorage.setItem('cutePlanner.pen',fingerDraw?'0':'1')}catch(_){}}
@@ -1263,7 +1265,7 @@ function mountCalInk(){
   calHost.classList.add('inkhost');calHost.classList.toggle('writing',calWrite);calHost.style.touchAction=(calWrite||penSeen)?'none':'';
   const cv=document.createElement('canvas');cv.className='calink';cv._keep=true;calHost._calCv=cv;calHost.appendChild(cv);
   const size=()=>{const W=calHost.clientWidth,H=calHost.clientHeight,d=inkDPR(W),w=Math.round(W*d),h=Math.round(H*d);if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h}drawCal()};
-  calRO=new ResizeObserver(size);calRO.observe(calHost);
+  calRO=new ResizeObserver(roSafe(size));calRO.observe(calHost);
   calHost.addEventListener('pointerdown',calDown,true);calHost.addEventListener('pointermove',calMove,true);
   calHost.addEventListener('pointerup',calUp,true);calHost.addEventListener('pointercancel',calUp,true);
   calHost.addEventListener('click',e=>{if(calSwallow){e.stopPropagation();e.preventDefault();calSwallow=false}},true);
@@ -1517,7 +1519,7 @@ function mountBookInk(){
   const saved=bkPagesFor(b.id);if(saved.length){bkPages=saved.map(x=>(x.ink||[]).slice());bkNs=saved.map(x=>x.n)}else{bkPages=[[]];bkNs=[0]}if(bkPage>=bkPages.length)bkPage=bkPages.length-1;
   $('#bkTools').innerHTML=bkToolsHTML();bkLabel();
   const size=()=>{const d=inkDPR(cv.clientWidth);cv.width=Math.round(cv.clientWidth*d);cv.height=Math.round(cv.clientWidth*1.4*d);bkDraw()};
-  bkRO=new ResizeObserver(size);bkRO.observe(cv);size();
+  bkRO=new ResizeObserver(roSafe(size));bkRO.observe(cv);size();
   cv.onpointerdown=e=>{
     if(e.pointerType==='pen'&&fingerDraw){fingerDraw=false;try{localStorage.setItem('cutePlanner.pen','1')}catch(_){}$('#bkTools').innerHTML=bkToolsHTML()}
     if(e.pointerType==='touch'&&!fingerDraw){bkPan=e.clientY;return}
@@ -1828,8 +1830,8 @@ function inkBox(cv,o){
   const st={tool:'pen',stroke:null,erase:false,pan:null,undo:[]};
   const H=()=>1000*o.ratio;
   const draw=()=>{const c=cv.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);o.get().forEach(x=>paint(c,x))};
-  const size=()=>{if(!cv.isConnected)return;const d=inkDPR(cv.clientWidth);cv.width=Math.round(cv.clientWidth*d);cv.height=Math.round(cv.clientWidth*o.ratio*d);cv._r=null;draw()};
-  const ro=new ResizeObserver(size);ro.observe(cv);size();
+  const size=()=>{if(!cv.isConnected)return;const d=inkDPR(cv.clientWidth),w=Math.round(cv.clientWidth*d),h=Math.round(cv.clientWidth*o.ratio*d);if(w===cv.width&&h===cv.height)return;cv.width=w;cv.height=h;cv._r=null;draw()};
+  const ro=new ResizeObserver(roSafe(size));ro.observe(cv);size();
   const eraseAt=p=>{const a=o.get(),b=a.filter(x=>{for(let i=0;i<x.p.length;i+=3)if(Math.hypot(x.p[i]-p[0],x.p[i+1]-p[1])<18+x.w)return false;return true});if(b.length!==a.length){o.set(b,true);draw()}};
   cv.onpointerdown=e=>{
     if(o.gate&&!o.gate())return;
