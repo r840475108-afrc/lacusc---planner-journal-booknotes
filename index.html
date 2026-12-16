@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<script>/*LP_BOOT*/window.LP_VERSION=14;
+<script>/*LP_BOOT*/window.LP_VERSION=15;
 (function(){
   /* Live updates: the newest version of the app is fetched from GitHub Pages and used next time you open the app.
      Your planner data never leaves the device; only the app's design and code are downloaded. */
@@ -571,6 +571,14 @@ body{touch-action:manipulation}
     <span class="muted" id="unlockMsg" aria-live="polite"></span>
   </section>
   <section><h3>Your data</h3>
+    <div class="srow" id="ghRow"><span>Sync between your devices <span class="muted" id="ghStat" style="display:block;font-size:13px">Not connected — saved on this device only</span></span><button type="button" class="btn ghost" id="ghBtn">Connect</button></div>
+    <div id="ghForm" class="ghform" hidden>
+      <p class="muted" style="font-size:13px;margin:0">Connect the same private GitHub repository on each iPhone, iPad and Mac. Your access token stays on this device and is only ever sent to GitHub.</p>
+      <label class="field">Private repository<input id="ghRepo" placeholder="your-name/lacusc-data" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+      <label class="field">Access token<input id="ghTok" type="password" placeholder="github_pat_…" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+      <div class="row" style="gap:8px"><button type="button" class="btn" id="ghSave">Connect</button><button type="button" class="btn ghost" id="ghCancel">Cancel</button></div>
+      <span class="muted" id="ghMsg" style="font-size:13px"></span>
+    </div>
     <div class="srow"><span id="setSync">Saving</span></div>
     <div class="srow"><span>Example items</span><button type="button" class="btn ghost" id="setDemo">Remove examples</button></div>
     <div class="srow"><span>Backup</span><span class="sctl"><button type="button" class="btn ghost" id="setCopy">Copy backup</button><button type="button" class="btn ghost" id="setRestoreBtn">Restore…</button></span></div>
@@ -1585,7 +1593,7 @@ const hv=(location.hash||'').slice(1);if(V[hv]&&(UNLOCKED||secOf(hv)==='planner'
   try{await IDB.open();if(await IDB.get('fmt')===2){arr=await IDB.all();IDB.v2=true;arr.forEach(i=>IDB.saved.set(i.id,i))}else{arr=await IDB.get('items');if(Array.isArray(arr))IDB.migrate(arr).catch(()=>{})}}catch(e){}
   if(!Array.isArray(arr)){try{arr=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){arr=[]}if(arr.length&&IDB.db)IDB.set('items',arr).catch(()=>{})}
   arr.forEach(i=>items.set(i.id,i));
-  if(NATIVE){knownIds=new Set();arr.forEach(i=>{if(!i.demo){knownIds.add(i.id);lastHash.set(i.id,itemSig(i))}})}
+  if(NATIVE||gh){knownIds=new Set();arr.forEach(i=>{if(!i.demo){knownIds.add(i.id);lastHash.set(i.id,itemSig(i))}})}
   if(!items.size)loadDemo();
   setSync('Saved on this device');
   render();
@@ -1640,17 +1648,18 @@ function stampChanges(){ /* give every changed item a modified time and remember
   for(const [id,t] of Object.entries(tomb))if(now-t>90*864e5)delete tomb[id];
   try{localStorage.setItem(TOMB_KEY,JSON.stringify(tomb))}catch(e){}
 }
-function syncOn(){return NATIVE&&UNLOCKED&&SET.icloud!==false}
+function syncOn(){return !!gh||(NATIVE&&UNLOCKED&&SET.icloud!==false)}
 let cloudBusy=false,cloudAgain=false,cloudT=0,cloudState='';
-function setCloud(t){cloudState=t;const el=$('#cloudStat');if(el)el.textContent=t;if(t)setSync(t.startsWith('Synced')?'Synced with iCloud':t.startsWith('Off')?'Saved on this device':t)}
+function setCloud(t){cloudState=t;const el=$(gh?'#ghStat':'#cloudStat');if(el)el.textContent=t;if(t)setSync(t.startsWith('Synced')?(gh?'Synced with your devices':'Synced with iCloud'):t.startsWith('Off')?'Saved on this device':t)}
 function itemTime(it){return it._m||it.updated||it.created||0}
 async function cloudSync(){
   if(!syncOn())return;if(cloudBusy){cloudAgain=true;return}cloudBusy=true;
   try{
     stampChanges();
-    const r=await LN.cloudRead();
-    if(!r||!r.available){setCloud(r&&r.signedIn===false?'Sign in to iCloud in the Settings app to sync':'Saved on this device');return}
+    const r=gh?await ghRead():await LN.cloudRead();
+    if(!r||!r.available){setCloud(gh?(r&&r.auth?'GitHub refused the token — reconnect in Settings':r&&r.offline?'Offline — will sync when you’re back online':'Couldn’t reach GitHub — will try again'):(r&&r.signedIn===false?'Sign in to iCloud in the Settings app to sync':'Saved on this device'));return}
     let remote=null;if(r.text){try{remote=JSON.parse(r.text)}catch(e){}}
+    if(gh&&remote&&Array.isArray(remote.items))remote.items=await ghInflate(remote.items);
     const rItems=new Map(),rTomb=(remote&&remote.tomb)||{};(remote&&Array.isArray(remote.items)?remote.items:[]).forEach(i=>{if(i&&i.id)rItems.set(i.id,i)});
     let pushNeeded=!remote,changedLocal=false;
     for(const [id,t] of Object.entries(rTomb))if(!tomb[id]||tomb[id]<t)tomb[id]=t;
@@ -1663,14 +1672,14 @@ async function cloudSync(){
     for(const it of items.values()){if(it.demo)continue;if(tomb[it.id]&&tomb[it.id]>=itemTime(it)&&!busyIds.has(it.id)){items.delete(it.id);lastHash.delete(it.id);changedLocal=true;continue}if(!rItems.has(it.id))pushNeeded=true}
     try{localStorage.setItem(TOMB_KEY,JSON.stringify(tomb))}catch(e){}
     if(changedLocal){saveNow(true);softRender()}
-    if(pushNeeded){const doc={v:1,app:'lacusc',saved:Date.now(),tomb,items:[...items.values()].filter(i=>!i.demo)};const w=await LN.cloudWrite({text:JSON.stringify(doc)});if(!w||!w.ok){setCloud('Couldn’t save to iCloud — is iCloud Drive full?');return}}
-    setCloud('Synced with iCloud · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
-  }catch(e){setCloud('iCloud sync hit a problem — it will try again')}
+    if(pushNeeded){const doc={v:1,app:'lacusc',saved:Date.now(),tomb,items:[...items.values()].filter(i=>!i.demo)};const w=gh?await ghWrite(doc):await LN.cloudWrite({text:JSON.stringify(doc)});if(w&&w.conflict){cloudAgain=true;return}if(!w||!w.ok){if(gh){setCloud(w&&w.big?'A photo is too large to sync (over 50 MB)':'Couldn’t save to GitHub — will try again');return}setCloud('Couldn’t save to iCloud — is iCloud Drive full?');return}}
+    setCloud((gh?'Synced':'Synced with iCloud')+' · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
+  }catch(e){setCloud((gh?'Sync':'iCloud sync')+' hit a problem — it will try again')}
   finally{cloudBusy=false;if(cloudAgain){cloudAgain=false;queueCloud(400)}}
 }
 function queueCloud(ms){if(!syncOn())return;clearTimeout(cloudT);cloudT=setTimeout(cloudSync,ms==null?1500:ms)}
 const _saveNow=saveNow;
-saveNow=function(fromCloud){_saveNow();if(NATIVE&&syncOn()){stampChanges();if(!fromCloud)queueCloud()}};
+saveNow=function(fromCloud){_saveNow();if(syncOn()){stampChanges();if(!fromCloud)queueCloud()}};
 if(NATIVE){
   try{LN.addListener('cloudChanged',()=>queueCloud(300))}catch(e){}
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)queueCloud(200)});
@@ -1975,7 +1984,80 @@ $('#view').addEventListener('click',e=>{const b=e.target.closest('[data-more]');
 
 /* test hook: only when automated tests ask for it (window.__LP_TEST__ set before load); invisible to everyone else */
 if(window.__LP_TEST__)window.__lpTest={parseLine,inkRows,inkCrop,fmt,onDay,whenLabel,addDays,today,esc,morphInto,put,render,ttl,parse,uid,addHandwritten,items,
-  get view(){return view},set view(v){view=v},get SET(){return SET},saveNow:()=>saveNow()};
+  get view(){return view},set view(v){view=v},get SET(){return SET},saveNow:()=>saveNow(),sync:()=>cloudSync()};
+
+
+/* ---------- sync through a private GitHub repository ----------
+   planner.json holds the entries; photos and handwriting live once each in blobs/<hash>.txt,
+   so a sync only sends what changed. */
+var gh=null;try{gh=JSON.parse(localStorage.getItem('lp.gh')||'null')}catch(e){}
+let ghSha=null,ghEtag=null,ghText=null;const ghBlobs=new Map(),ghHashOf=new Map();let ghHave=new Set();
+try{ghHave=new Set(JSON.parse(localStorage.getItem('lp.gh.blobs')||'[]'))}catch(e){}
+const ghApi=(path,opt={})=>fetch('https://api.github.com/repos/'+gh.repo+path,{cache:'no-store',...opt,headers:{Authorization:'Bearer '+gh.token,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',...(opt.headers||{})}});
+function b64enc(str){const b=new TextEncoder().encode(str);let out='';for(let i=0;i<b.length;i+=0x8000)out+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(out)}
+function b64dec(b64){const bin=atob(b64.replace(/\s/g,''));const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new TextDecoder().decode(u)}
+function ghHash(str){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return (h2>>>0).toString(16).padStart(8,'0')+(h1>>>0).toString(16).padStart(8,'0')+str.length.toString(36)}
+const isBig=v=>typeof v==='string'&&v.length>2000&&v.startsWith('data:');
+function ghWalk(v,fn){if(Array.isArray(v))return v.map(x=>ghWalk(x,fn));if(v&&typeof v==='object'){const o={};for(const k in v)o[k]=ghWalk(v[k],fn);return o}return fn(v)}
+async function ghRead(){
+  if(navigator.onLine===false)return {available:false,offline:true};
+  let r;try{r=await ghApi('/contents/planner.json',{headers:ghEtag?{'If-None-Match':ghEtag}:{}})}catch(e){return {available:false}}
+  if(r.status===304&&ghText!=null)return {available:true,text:ghText};
+  if(r.status===404){ghSha=null;ghEtag=null;ghText='';return {available:true,text:''}}
+  if(r.status===401||r.status===403)return {available:false,auth:true};
+  if(!r.ok)return {available:false};
+  const j=await r.json();ghSha=j.sha;ghEtag=r.headers.get('ETag');let text;
+  if(j.content&&j.encoding==='base64')text=b64dec(j.content);
+  else{const rr=await ghApi('/contents/planner.json',{headers:{Accept:'application/vnd.github.raw'}});if(!rr.ok)return {available:false};text=await rr.text()}
+  ghText=text;return {available:true,text}}
+async function ghInflate(list){
+  const need=new Set();ghWalk(list,v=>{if(typeof v==='string'&&v.startsWith('gh-blob:')&&!ghBlobs.has(v.slice(8)))need.add(v.slice(8));return v});
+  if(need.size){for(const it of items.values())ghWalk(it,v=>{if(isBig(v)){const h=ghHashOf.get(v)||ghHash(v);ghHashOf.set(v,h);ghBlobs.set(h,v)}return v})}
+  for(const h of need)if(!ghBlobs.has(h)){try{const r=await ghApi('/contents/blobs/'+h+'.txt',{headers:{Accept:'application/vnd.github.raw'}});if(r.ok){const t=await r.text();ghBlobs.set(h,t);ghHashOf.set(t,h);ghHave.add(h)}}catch(e){}}
+  try{localStorage.setItem('lp.gh.blobs',JSON.stringify([...ghHave]))}catch(e){}
+  return ghWalk(list,v=>typeof v==='string'&&v.startsWith('gh-blob:')?(ghBlobs.get(v.slice(8))||''):v)}
+async function ghWrite(doc){
+  const up=[];const slim=ghWalk(doc.items,v=>{if(!isBig(v))return v;let h=ghHashOf.get(v);if(!h){h=ghHash(v);ghHashOf.set(v,h)}ghBlobs.set(h,v);if(!ghHave.has(h))up.push([h,v]);return 'gh-blob:'+h});
+  for(const [h,v] of up){if(ghHave.has(h))continue;if(v.length>50e6)return {ok:false,big:true};
+    const ex=await ghApi('/contents/blobs/'+h+'.txt',{method:'HEAD'}).catch(()=>null);
+    if(!ex||!ex.ok){const r=await ghApi('/contents/blobs/'+h+'.txt',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'lacusc: picture',content:b64enc(v)})}).catch(()=>null);if(!r||!(r.ok||r.status===422))return {ok:false}}
+    ghHave.add(h)}
+  try{localStorage.setItem('lp.gh.blobs',JSON.stringify([...ghHave]))}catch(e){}
+  const text=JSON.stringify({...doc,items:slim});if(text===ghText)return {ok:true};
+  const body={message:'lacusc sync',content:b64enc(text)};if(ghSha)body.sha=ghSha;
+  let r;try{r=await ghApi('/contents/planner.json',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})}catch(e){return {ok:false}}
+  if(r.status===409||r.status===422){ghEtag=null;ghText=null;return {ok:false,conflict:true}}
+  if(!r.ok)return {ok:false};
+  const j=await r.json();ghSha=j.content&&j.content.sha;ghText=text;ghEtag=null;return {ok:true}}
+/* Settings: connect / disconnect */
+function ghPaint(){const b=$('#ghBtn');if(!b)return;b.textContent=gh?'Disconnect':'Connect';if(!gh)$('#ghStat').textContent='Not connected — saved on this device only';else if(!cloudState)$('#ghStat').textContent='Connected to '+gh.repo}
+ghPaint();
+$('#ghBtn').onclick=()=>{if(gh){gh=null;try{localStorage.removeItem('lp.gh')}catch(e){}if(IDB.db)IDB.set('gh',null).catch(()=>{});ghSha=ghEtag=ghText=null;cloudState='';setSync('Saved on this device');ghPaint();$('#icloudRow').hidden=!NATIVE;return}
+  $('#ghForm').hidden=false;$('#ghRepo').value=localStorage.getItem('lp.gh.repo')||'';$('#ghMsg').textContent='';$('#ghRepo').focus()};
+$('#ghCancel').onclick=()=>{$('#ghForm').hidden=true;$('#ghTok').value=''};
+$('#ghSave').onclick=async()=>{
+  const repo=$('#ghRepo').value.trim().replace(/^https?:\/\/github\.com\//,'').replace(/\.git$/,'').replace(/\/+$/,''),token=$('#ghTok').value.trim(),msg=t=>{$('#ghMsg').textContent=t};
+  if(!/^[\w.-]+\/[\w.-]+$/.test(repo))return msg('Type the repository as your-name/repository-name.');
+  if(token.length<20)return msg('Paste the whole access token.');
+  msg('Checking…');let r;
+  try{r=await fetch('https://api.github.com/repos/'+repo,{cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'}})}catch(e){return msg('Couldn’t reach GitHub — check your internet connection.')}
+  if(r.status===401)return msg('GitHub didn’t accept that token. Check it was copied completely.');
+  if(r.status===404||r.status===403)return msg('That token can’t open '+repo+'. Check the name, and that the token has access to this repository.');
+  if(!r.ok)return msg('GitHub said no ('+r.status+'). Please try again.');
+  const j=await r.json();
+  if(!j.private)return msg('That repository is public — anyone could read your planner. Make it private on GitHub first.');
+  if(j.permissions&&j.permissions.push===false)return msg('That token can only read. Give it “Contents: Read and write”.');
+  gh={repo,token};try{localStorage.setItem('lp.gh',JSON.stringify(gh));localStorage.setItem('lp.gh.repo',repo)}catch(e){}if(IDB.db)IDB.set('gh',gh).catch(()=>{});
+  $('#ghTok').value='';$('#ghForm').hidden=true;$('#icloudRow').hidden=true;ghPaint();setCloud('Connected — syncing…');queueCloud(50)};
+/* check for changes from your other devices */
+if(gh){$('#icloudRow').hidden=true;setTimeout(()=>queueCloud(100),800)}
+else (async()=>{for(let i=0;i<50&&!IDB.db;i++)await new Promise(r=>setTimeout(r,100));if(!IDB.db||gh)return;
+  try{const g=await IDB.get('gh');if(g&&g.repo&&g.token&&!gh){gh=g;try{localStorage.setItem('lp.gh',JSON.stringify(g))}catch(e){}$('#icloudRow').hidden=true;ghPaint();queueCloud(100)}}catch(e){}})();
+document.addEventListener('visibilitychange',()=>{if(gh&&!document.hidden)queueCloud(200)});
+addEventListener('online',()=>{if(gh)queueCloud(300)});
+setInterval(()=>{if(gh&&!document.hidden)queueCloud(0)},45000);
 
 }
 </script>
@@ -2624,5 +2706,6 @@ img{-webkit-user-drag:none}
 }
 </style>
 <style>.btn.more{margin-top:8px;width:100%}</style>
+<style>.ghform{display:grid;gap:8px;padding:10px 0 4px}</style>
 </body>
 </html>

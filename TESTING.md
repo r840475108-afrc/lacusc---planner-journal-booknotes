@@ -48,6 +48,7 @@ npm run bench            # speed benchmark (see bench/README.md)
   - handwritten tasks stay as handwriting and are sorted by what they say
   - day pop-up writing
   - the journal's handwritten page
+- **sync.spec.js**: two devices syncing through a pretend GitHub. Covers entries, edits, deletions and handwriting arriving on the other device; both devices adding at once with nothing lost; the connection being remembered; public repositories and wrong tokens being refused; the token never appearing in synced data.
 - **pictures.spec.js**: picture of the day upload and removal; a picture that can't load is replaced by one of the app's own.
 - **liveupdate.spec.js**:
   - a newer version is downloaded and used next launch, keeping data
