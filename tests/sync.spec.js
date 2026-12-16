@@ -18,7 +18,8 @@ function fakeGitHub({ isPrivate = true } = {}) {
     const f = files.get(path); log.push(m + ' ' + path);
     if (m === 'GET' || m === 'HEAD') {
       if (!f) return route.fulfill({ status: 404, headers: cors, body: '{}' });
-      if (req.headers()['if-none-match'] === `"${f.sha}"`) return route.fulfill({ status: 304, headers: cors, body: '' });
+      // "nothing changed" — Playwright's WebKit can't fake this reply, so there it answers with the full file instead
+      if (req.headers()['if-none-match'] === `"${f.sha}"`) { try { return await route.fulfill({ status: 304, headers: cors, body: '' }) } catch (e) { /* fall through */ } }
       if ((req.headers()['accept'] || '').includes('raw')) return route.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'text/plain' }, body: f.text });
       const big = f.text.length > 1e6;
       return route.fulfill({ status: 200, headers: { ...cors, ETag: `"${f.sha}"` }, body: m === 'HEAD' ? '' : JSON.stringify({ sha: f.sha, size: f.text.length, encoding: big ? 'none' : 'base64', content: big ? '' : Buffer.from(f.text).toString('base64') }) });
